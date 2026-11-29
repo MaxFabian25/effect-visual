@@ -5,10 +5,10 @@
     "": {
       "name": "effect-visual",
       "dependencies": {
-        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6",
-        "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
-        "effect": "4.1.6",
-        "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#98dfa17b211cae3a565b5fdf458bc53b782de0e0",
+        "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@d795fa2",
+        "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@d795fa2",
+        "effect": "4.1.7",
+        "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#dc7b4c17900cdfbddbe26f3b9017419098ae37ab",
         "happy-dom": "21.0.4",
       },
       "devDependencies": {
@@ -39,9 +39,9 @@
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.74.1", "", { "os": "win32", "cpu": "x64" }, "sha512-QK/FVrXElIXQlVyQFxFPFly2bobOZEfUILhoesyQf5xc4eHlxszD6JdskSjA1pLZYsFmcE+EH5uND//+J0Yn8g=="],
 
-    "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-b0RsW02XDOdvCfglyl3oGB1wfFpiLc/ANQa+zmKe8qS0z7Z1rTdxsa3fVZfTAlgkdxsyc0jtijYOHC1Mgh5JFQ=="],
+    "@effect/ui": ["@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@d795fa2", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-b0RsW02XDOdvCfglyl3oGB1wfFpiLc/ANQa+zmKe8qS0z7Z1rTdxsa3fVZfTAlgkdxsyc0jtijYOHC1Mgh5JFQ=="],
 
-    "@effect/ui-kit": ["@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6", { "peerDependencies": { "@effect/ui": "^0.0.0", "effect": "^4.1.6" } }, "sha512-wC3Lkd7DT8STI7k0COgue0kN4MbX1R/78atWdnjvcbmBAjrhmsTCWYCBNkA8XdoBfkTOZ9UfK2nnLJg3kk09HQ=="],
+    "@effect/ui-kit": ["@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@d795fa2", { "peerDependencies": { "@effect/ui": "^0.0.0", "effect": "^4.1.6" } }, "sha512-kEml9r9EMFYpzrm+TKNPvxqnBgig756klgjg7CR7Hq2ZGcjh1FJQ6PlRB+yw2M07CfwmVAd2tavyTTh6EvgCpA=="],
 
     "@oxlint-tsgolint/darwin-arm64": ["@oxlint-tsgolint/darwin-arm64@7.0.2009", "", { "os": "darwin", "cpu": "arm64" }, "sha512-yPUFODKwEHNvSI54M6samyEAkjwe+Tt+MgPy5k6f2tojZ1YIEufwubkY7B8Ry2EJ3uOBGwO+lrHTfd3d3/LNeg=="],
 
@@ -147,11 +147,11 @@
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
-    "effect": ["effect@4.1.6", "", {}, "sha512-P3CxMsdcSCle/7/FnPILd9GJkNqGtduKam2LX9Xsb8LoOjmeQ9Kmsuh16JwtIthaxLyiTCOzUUt+PZsXIohl+A=="],
+    "effect": ["effect@4.1.7", "", {}, "sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing=="],
 
     "effect-config": ["effect-config@github:MaxFabian25/effect-config#57fb967", { "peerDependencies": { "@effect/tsgo": "^0.74.1", "@oxlint/plugins": "^1.0.0", "effect": "^4.0.0", "oxlint": "^1.0.0", "oxlint-tsgolint": "^7.0.0" }, "optionalPeers": ["@effect/tsgo", "@oxlint/plugins", "oxlint", "oxlint-tsgolint"], "hasInstallScript": true, "bin": { "effect-doctor": "./dist/bin.js" } }, "MaxFabian25-effect-config-57fb967", "sha512-40PXMgliaAp+fO+4bZsiHGEXyBx7K1IG28gJ6wdU2vEusd9iVn5PGF+T3Yi7qCzjIZyUSTjIz3O1+fEykNuHnQ=="],
 
-    "effect-ui-extra": ["effect-ui-extra@github:MaxFabian25/effect-ui-extra#98dfa17", { "peerDependencies": { "@effect/ui": "*", "@effect/ui-kit": "*", "effect": "^4.1.4" }, "hasInstallScript": true, "bin": { "effect-ui": "./src/cli/index.ts" } }, "MaxFabian25-effect-ui-extra-98dfa17", "sha512-eu+S/tq1c6LIzxkceYvj0UCIeysir3fkbdZqgCviIgizI/wFkK/xcGVyB3vLDg6uDz1CElyDCes0JwUe054NRw=="],
+    "effect-ui-extra": ["effect-ui-extra@github:MaxFabian25/effect-ui-extra#dc7b4c1", { "peerDependencies": { "@effect/ui": "*", "@effect/ui-kit": "*", "effect": "^4.1.4" }, "hasInstallScript": true, "bin": { "effect-ui": "./src/cli/index.ts" } }, "MaxFabian25-effect-ui-extra-dc7b4c1", "sha512-ez9KI3V0KmYBdT2MAJBh0Lp7aezWchIoz4OSkw37o6cu7p9wRQ+DMZViOk7xkv5N4hsgrDuG2KPwPC9L8EY9OA=="],
 
     "entities": ["entities@7.0.1", "", {}, "sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA=="],
 
