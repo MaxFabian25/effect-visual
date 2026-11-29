@@ -24,8 +24,8 @@
     "typecheck": "effect-tsgo tsc --noEmit",
     "lint": "effect-tsgo oxlint --type-aware",
     "check": "bun run typecheck && bun run lint",
-    "format": "oxfmt --write .",
-    "format:check": "oxfmt --check .",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
     "test": "bun test",
     "doctor": "effect-doctor --strict .",
     "verify:faults": "bun scripts/verify-faults.ts",
@@ -39,13 +39,12 @@
     "happy-dom": "21.0.4"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.73.7",
+    "@effect/tsgo": "0.74.1",
     "@oxlint/plugins": "1.95.0",
     "@types/bun": "1.4.5",
-    "effect-config": "github:MaxFabian25/effect-config#ebb7775ee8959fa2581526622fca2cb420a4f430",
-    "oxfmt": "0.80.0",
+    "effect-config": "github:MaxFabian25/effect-config#57fb96738dd4f69e1af16ba50b52413ab3dea926",
     "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2008",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   }
 }
