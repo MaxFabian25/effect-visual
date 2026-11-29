@@ -224,7 +224,7 @@ export const generateVisualStylesheet = (): string => {
   color-scheme: light dark;
   interpolate-size: allow-keywords;
   --ev-font-sans: 'Geist', var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, sans-serif);
-  --ev-font-mono: 'Geist Mono', var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --ev-font-mono: 'Geist Mono', 'GeistMono Nerd Font', 'GeistMono NF', var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   --ev-font-serif: 'Geist Serif', Georgia, serif;
   --ev-spring: ${snappy.easing};
   --ev-spring-smooth: ${smooth.easing};
