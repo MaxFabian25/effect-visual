@@ -1,0 +1,51 @@
+{
+  "name": "effect-visual",
+  "version": "0.1.0",
+  "description": "Effect 4 + @effect/ui visual comprehension engine and interactive PR workbench compiler producing self-contained WCAG-audited HTML visuals.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "effect-visual": "./src/cli/index.ts"
+  },
+  "packageManager": "bun@1.4.5",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MaxFabian25/effect-visual.git"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "bun": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "prepare": "effect-tsgo patch --typescript --oxlint",
+    "typecheck": "effect-tsgo tsc --noEmit",
+    "lint": "effect-tsgo oxlint --type-aware",
+    "check": "bun run typecheck && bun run lint",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "test": "bun test",
+    "doctor": "effect-doctor --strict .",
+    "verify:faults": "bun scripts/verify-faults.ts",
+    "verify": "bun run check && bun run format:check && bun test && bun run doctor && bun run verify:faults"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@22128c6",
+    "effect": "4.1.6",
+    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#98dfa17b211cae3a565b5fdf458bc53b782de0e0",
+    "happy-dom": "21.0.4"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.73.7",
+    "@oxlint/plugins": "1.95.0",
+    "@types/bun": "1.4.5",
+    "effect-config": "github:MaxFabian25/effect-config#ebb7775ee8959fa2581526622fca2cb420a4f430",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2008",
+    "typescript": "7.0.2"
+  }
+}

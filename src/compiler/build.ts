@@ -1,0 +1,213 @@
+import { existsSync } from "node:fs"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import * as path from "node:path"
+import { Effect } from "effect"
+import { CompileError } from "../errors.js"
+import type { SpecDecodeError } from "../errors.js"
+import type { RenderMode, ThemeStyle } from "../schema/common.js"
+import { decodeVisualDocument } from "../schema/index.js"
+import type { VisualDocument } from "../schema/index.js"
+import {
+  auditAllThemePresets,
+  generateVisualStylesheet
+} from "../theme/styles.js"
+
+const T3_BYTE_WARN_THRESHOLD = 512_000
+
+export interface CompileOptions {
+  readonly style?: ThemeStyle
+  readonly mode?: RenderMode
+  readonly title?: string
+}
+
+export interface CompileResult {
+  readonly html: string
+  readonly bytes: number
+  readonly bundleBytes: number
+  readonly warnings: ReadonlyArray<string>
+  readonly doc: VisualDocument
+}
+
+export const safeJsonForScript = (obj: unknown): string =>
+  JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029")
+
+export const escapeHtml = (text: string): string =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+
+let cachedClientBundle: string | undefined
+
+const bundleClientEntry = (): Effect.Effect<string, CompileError> => {
+  if (cachedClientBundle !== undefined) {
+    return Effect.succeed(cachedClientBundle)
+  }
+
+  return Effect.uninterruptible(
+    Effect.tryPromise({
+      try: async () => {
+        const entryPath = path.resolve(import.meta.dir, "../client/entry.ts")
+        const directFuzzyPath = path.resolve(
+          import.meta.dir,
+          "../../node_modules/effect-ui-extra/src/widgets/fuzzy.ts"
+        )
+        const built = await Bun.build({
+          entrypoints: [entryPath],
+          target: "browser",
+          format: "iife",
+          minify: true,
+          conditions: ["production"],
+          plugins: existsSync(directFuzzyPath)
+            ? [
+                {
+                  name: "direct-fuzzy-widget",
+                  setup(build) {
+                    build.onResolve(
+                      { filter: /^effect-ui-extra\/widgets$/ },
+                      () => ({ path: directFuzzyPath })
+                    )
+                  }
+                }
+              ]
+            : []
+        })
+        if (!built.success) {
+          const logLines = built.logs.map((entry) => entry.message).join("\n")
+          throw new Error(
+            logLines.length > 0
+              ? `Client bundle failed:\n${logLines}`
+              : "Client bundle failed with no build logs."
+          )
+        }
+        const artifact = built.outputs[0]
+        if (artifact === undefined) {
+          throw new Error("Client bundle produced no output artifact.")
+        }
+        const js = await artifact.text()
+        const safeJs = js.replace(/<\/script/gi, "<\\/script")
+        cachedClientBundle = safeJs
+        return safeJs
+      },
+      catch: (error) =>
+        new CompileError({
+          message: error instanceof Error ? error.message : String(error)
+        })
+    })
+  )
+}
+
+export const compileVisualDocument = (
+  input: unknown,
+  options?: CompileOptions
+): Effect.Effect<CompileResult, SpecDecodeError | CompileError> =>
+  Effect.gen(function* () {
+    const decoded = yield* decodeVisualDocument(input)
+
+    const contrastResults = auditAllThemePresets()
+    if (contrastResults.length > 0) {
+      const summary = contrastResults
+        .map(
+          (entry) =>
+            `${entry.style}/${entry.scheme} (${String(entry.failures.length)} failures)`
+        )
+        .join(", ")
+      return yield* new CompileError({
+        message: `Theme preset WCAG contrast audit failed: ${summary}`
+      })
+    }
+
+    const style: ThemeStyle = options?.style ?? decoded.style ?? "nova"
+    const mode: RenderMode = options?.mode ?? decoded.mode ?? "t3"
+    const title: string = options?.title ?? decoded.title
+
+    const doc: VisualDocument = {
+      ...decoded,
+      title,
+      style,
+      mode
+    }
+
+    const css = generateVisualStylesheet()
+    const safeBundle = yield* bundleClientEntry()
+    const safeJson = safeJsonForScript(doc)
+
+    const html = [
+      "<!doctype html>",
+      `<html lang="en" data-style="${escapeHtml(style)}">`,
+      "<head>",
+      '<meta charset="utf-8">',
+      '<meta name="viewport" content="width=device-width,initial-scale=1">',
+      `<title>${escapeHtml(title)}</title>`,
+      `<style>${css}</style>`,
+      "</head>",
+      `<body data-mode="${escapeHtml(mode)}">`,
+      '<div id="ev-app"></div>',
+      `<script id="ev-spec-json" type="application/json">${safeJson}</script>`,
+      `<script>${safeBundle}</script>`,
+      "</body>",
+      "</html>"
+    ].join("")
+
+    const bytes = Buffer.byteLength(html, "utf8")
+    const bundleBytes = Buffer.byteLength(safeBundle, "utf8")
+    const warnings: Array<string> = []
+
+    if (mode === "t3" && bytes > T3_BYTE_WARN_THRESHOLD) {
+      warnings.push(
+        `Compiled HTML is ${String(bytes)} bytes in t3 mode (> ${String(T3_BYTE_WARN_THRESHOLD)} bytes). Consider --mode standalone or collapsing mechanical diffs.`
+      )
+    }
+
+    return {
+      html,
+      bytes,
+      bundleBytes,
+      warnings,
+      doc
+    }
+  })
+
+export const compileVisualFile = (
+  inputPath: string,
+  outputPath: string,
+  options?: CompileOptions
+): Effect.Effect<CompileResult, SpecDecodeError | CompileError> =>
+  Effect.gen(function* () {
+    const raw = yield* Effect.tryPromise({
+      try: (signal) => readFile(inputPath, { encoding: "utf8", signal }),
+      catch: (error) =>
+        new CompileError({
+          message: `Failed to read ${inputPath}: ${error instanceof Error ? error.message : String(error)}`
+        })
+    })
+
+    const parsed = yield* Effect.try({
+      try: (): unknown => JSON.parse(raw),
+      catch: (error) =>
+        new CompileError({
+          message: `Invalid JSON in ${inputPath}: ${error instanceof Error ? error.message : String(error)}`
+        })
+    })
+
+    const result = yield* compileVisualDocument(parsed, options)
+
+    yield* Effect.tryPromise({
+      try: async (signal) => {
+        await mkdir(path.dirname(path.resolve(outputPath)), { recursive: true })
+        await writeFile(outputPath, result.html, { encoding: "utf8", signal })
+      },
+      catch: (error) =>
+        new CompileError({
+          message: `Failed to write ${outputPath}: ${error instanceof Error ? error.message : String(error)}`
+        })
+    })
+
+    return result
+  })

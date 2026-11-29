@@ -1,0 +1,35 @@
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { SpecDecodeError } from "../errors.js"
+import { VisualBlockSchema } from "./blocks.js"
+import { RenderModeSchema, ThemeStyleSchema } from "./common.js"
+
+export * from "./common.js"
+export * from "./blocks.js"
+
+export const VisualDocumentSchema = Schema.Struct({
+  title: Schema.String,
+  subtitle: Schema.optional(Schema.String),
+  style: Schema.optional(ThemeStyleSchema),
+  mode: Schema.optional(RenderModeSchema),
+  blocks: Schema.Array(VisualBlockSchema)
+})
+export type VisualDocument = typeof VisualDocumentSchema.Type
+
+const decodeSync = Schema.decodeUnknownSync(VisualDocumentSchema, {
+  onExcessProperty: "error"
+})
+
+export const decodeVisualDocumentSync = (input: unknown): VisualDocument =>
+  decodeSync(input)
+
+export const decodeVisualDocument = (
+  input: unknown
+): Effect.Effect<VisualDocument, SpecDecodeError> =>
+  Effect.try({
+    try: () => decodeSync(input),
+    catch: (error) =>
+      new SpecDecodeError({
+        message: error instanceof Error ? error.message : String(error)
+      })
+  })

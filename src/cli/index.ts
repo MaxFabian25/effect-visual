@@ -1,0 +1,400 @@
+#!/usr/bin/env bun
+import { mkdir, writeFile } from "node:fs/promises"
+import * as path from "node:path"
+import { Console, Effect, Schema } from "effect"
+import { compileVisualDocument, compileVisualFile } from "../compiler/build.js"
+import type { CompileOptions } from "../compiler/build.js"
+import { checkHtmlFile, checkStaticHtml } from "../compiler/check.js"
+import { fetchGithubPr, fetchLocalBranch } from "../compiler/prLoader.js"
+import { CheckFailureError, CliUsageError, CompileError } from "../errors.js"
+import type { VisualError } from "../errors.js"
+import { RenderModeSchema, ThemeStyleSchema } from "../schema/common.js"
+import type { RenderMode, ThemeStyle } from "../schema/common.js"
+
+const decodeThemeStyle = Schema.decodeUnknownSync(ThemeStyleSchema, {
+  onExcessProperty: "error"
+})
+
+const decodeRenderMode = Schema.decodeUnknownSync(RenderModeSchema, {
+  onExcessProperty: "error"
+})
+
+const HELP_TEXT = `effect-visual — Effect 4 visual comprehension & PR workbench compiler
+
+Usage:
+  effect-visual compile --input <spec.json> --output <out.html> [--style nova|vega|maia] [--mode t3|standalone] [--title "..."] [--check]
+  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main] [--cwd .]) --out-spec <spec.json> [--compile <out.html>] [--style nova|vega|maia] [--mode t3|standalone]
+  effect-visual check <file.html...> [--browser]
+  effect-visual schema
+  effect-visual --help | -h
+`
+
+const SCHEMA_OVERVIEW = {
+  document: {
+    title: "string (required)",
+    subtitle: "string (optional)",
+    style: "nova | vega | maia (optional, default: nova)",
+    mode: "t3 | standalone (optional, default: t3)",
+    blocks: "Array<VisualBlock> (required)"
+  },
+  blocks: [
+    {
+      tag: "Graph",
+      description:
+        "Directed node/edge architecture or dependency graph with pan/zoom and blast-radius focus"
+    },
+    {
+      tag: "Sequence",
+      description:
+        "Actor-to-actor sequence diagram with sync, async, return, self, and note steps"
+    },
+    {
+      tag: "Fsm",
+      description:
+        "Interactive finite state machine simulator with guards, actions, and trace"
+    },
+    {
+      tag: "Chart",
+      description:
+        "Data chart (bar, hbar, grouped, stacked, line, area, waterfall, sparkline)"
+    },
+    {
+      tag: "Playground",
+      description:
+        "Interactive parameter playground with Range/Toggle/Select controls, formula outputs, and linked chart"
+    },
+    {
+      tag: "Compare",
+      description:
+        "Before/after metric comparison in side-by-side or overlay view"
+    },
+    {
+      tag: "Stepper",
+      description:
+        "Step-by-step code walkthrough with syntax highlighting and callouts"
+    },
+    {
+      tag: "Panel",
+      description:
+        "Structured prose, badges, code, callout, and interactive checklist panel"
+    },
+    {
+      tag: "PrWorkbench",
+      description:
+        "Interactive PR review workbench with import graph, categorized files, split/unified diffs, and comments"
+    }
+  ]
+}
+
+const parseStyleFlag = (
+  raw: string
+): Effect.Effect<ThemeStyle, CliUsageError> =>
+  Effect.try({
+    try: () => decodeThemeStyle(raw),
+    catch: () =>
+      new CliUsageError({
+        message: `Invalid --style "${raw}". Expected one of: nova, vega, maia.`
+      })
+  })
+
+const parseModeFlag = (raw: string): Effect.Effect<RenderMode, CliUsageError> =>
+  Effect.try({
+    try: () => decodeRenderMode(raw),
+    catch: () =>
+      new CliUsageError({
+        message: `Invalid --mode "${raw}". Expected one of: t3, standalone.`
+      })
+  })
+
+const nextArg = (
+  args: ReadonlyArray<string>,
+  index: number,
+  flag: string
+): Effect.Effect<string, CliUsageError> => {
+  const val = args[index + 1]
+  if (val === undefined || val.startsWith("-")) {
+    return Effect.fail(
+      new CliUsageError({ message: `Missing value for ${flag}.` })
+    )
+  }
+  return Effect.succeed(val)
+}
+
+const runCompileCmd = (
+  args: ReadonlyArray<string>
+): Effect.Effect<number, VisualError> =>
+  Effect.gen(function* () {
+    let inputPath: string | undefined
+    let outputPath: string | undefined
+    let style: ThemeStyle | undefined
+    let mode: RenderMode | undefined
+    let title: string | undefined
+    let runCheck = false
+
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i] ?? ""
+      if (arg === "--input" || arg === "-i") {
+        inputPath = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--output" || arg === "-o") {
+        outputPath = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--style") {
+        style = yield* parseStyleFlag(yield* nextArg(args, i, arg))
+        i += 1
+      } else if (arg === "--mode") {
+        mode = yield* parseModeFlag(yield* nextArg(args, i, arg))
+        i += 1
+      } else if (arg === "--title") {
+        title = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--check") {
+        runCheck = true
+      } else {
+        return yield* new CliUsageError({
+          message: `Unknown compile option: ${arg}`
+        })
+      }
+    }
+
+    if (inputPath === undefined || outputPath === undefined) {
+      return yield* new CliUsageError({
+        message:
+          "compile requires both --input <spec.json> and --output <out.html>."
+      })
+    }
+
+    const options: CompileOptions = {
+      ...(style !== undefined ? { style } : {}),
+      ...(mode !== undefined ? { mode } : {}),
+      ...(title !== undefined ? { title } : {})
+    }
+
+    const result = yield* compileVisualFile(inputPath, outputPath, options)
+    for (const warning of result.warnings) {
+      yield* Console.error(`Warning: ${warning}`)
+    }
+
+    if (runCheck) {
+      const issues = checkStaticHtml(result.html)
+      if (issues.length > 0) {
+        return yield* new CheckFailureError({ issues })
+      }
+    }
+
+    yield* Console.log(
+      `Compiled ${outputPath} (${String(result.bytes)} bytes, bundle ${String(result.bundleBytes)} bytes)`
+    )
+    return 0
+  })
+
+const runPrCmd = (
+  args: ReadonlyArray<string>
+): Effect.Effect<number, VisualError> =>
+  Effect.gen(function* () {
+    let prRef: string | undefined
+    let repo: string | undefined
+    let local = false
+    let base: string | undefined
+    let cwd: string | undefined
+    let outSpec: string | undefined
+    let compileOut: string | undefined
+    let style: ThemeStyle | undefined
+    let mode: RenderMode | undefined
+
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i] ?? ""
+      if (arg === "--pr") {
+        prRef = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--repo") {
+        repo = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--local") {
+        local = true
+      } else if (arg === "--base") {
+        base = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--cwd") {
+        cwd = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--out-spec") {
+        outSpec = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--compile") {
+        compileOut = yield* nextArg(args, i, arg)
+        i += 1
+      } else if (arg === "--style") {
+        style = yield* parseStyleFlag(yield* nextArg(args, i, arg))
+        i += 1
+      } else if (arg === "--mode") {
+        mode = yield* parseModeFlag(yield* nextArg(args, i, arg))
+        i += 1
+      } else {
+        return yield* new CliUsageError({
+          message: `Unknown pr option: ${arg}`
+        })
+      }
+    }
+
+    if ((prRef === undefined && !local) || (prRef !== undefined && local)) {
+      return yield* new CliUsageError({
+        message: "pr requires exactly one of --pr <num|url> or --local."
+      })
+    }
+
+    if (outSpec === undefined) {
+      return yield* new CliUsageError({
+        message: "pr requires --out-spec <spec.json>."
+      })
+    }
+
+    const doc = local
+      ? yield* fetchLocalBranch(base, cwd)
+      : yield* fetchGithubPr(prRef ?? "", repo)
+
+    const enrichedDoc = {
+      ...doc,
+      ...(style !== undefined ? { style } : {}),
+      ...(mode !== undefined ? { mode } : {})
+    }
+
+    const specPath = outSpec
+    yield* Effect.tryPromise({
+      try: async (signal) => {
+        await mkdir(path.dirname(path.resolve(specPath)), { recursive: true })
+        await writeFile(specPath, `${JSON.stringify(enrichedDoc, null, 2)}\n`, {
+          encoding: "utf8",
+          signal
+        })
+      },
+      catch: (error) =>
+        new CompileError({
+          message: `Failed to write ${specPath}: ${error instanceof Error ? error.message : String(error)}`
+        })
+    })
+
+    yield* Console.log(`Wrote PR spec to ${specPath}`)
+
+    if (compileOut !== undefined) {
+      const options: CompileOptions = {
+        ...(style !== undefined ? { style } : {}),
+        ...(mode !== undefined ? { mode } : {})
+      }
+      const compiled = yield* compileVisualDocument(enrichedDoc, options)
+      const htmlPath = compileOut
+      yield* Effect.tryPromise({
+        try: async (signal) => {
+          await mkdir(path.dirname(path.resolve(htmlPath)), { recursive: true })
+          await writeFile(htmlPath, compiled.html, {
+            encoding: "utf8",
+            signal
+          })
+        },
+        catch: (error) =>
+          new CompileError({
+            message: `Failed to write ${htmlPath}: ${error instanceof Error ? error.message : String(error)}`
+          })
+      })
+      for (const warning of compiled.warnings) {
+        yield* Console.error(`Warning: ${warning}`)
+      }
+      yield* Console.log(
+        `Compiled ${htmlPath} (${String(compiled.bytes)} bytes)`
+      )
+    }
+
+    return 0
+  })
+
+const runCheckCmd = (
+  args: ReadonlyArray<string>
+): Effect.Effect<number, VisualError> =>
+  Effect.gen(function* () {
+    let browser = false
+    const files: Array<string> = []
+
+    for (const arg of args) {
+      if (arg === "--browser") {
+        browser = true
+      } else if (arg.startsWith("-")) {
+        return yield* new CliUsageError({
+          message: `Unknown check option: ${arg}`
+        })
+      } else {
+        files.push(arg)
+      }
+    }
+
+    if (files.length === 0) {
+      return yield* new CliUsageError({
+        message: "check requires at least one HTML file path."
+      })
+    }
+
+    const allIssues: Array<string> = []
+    for (const file of files) {
+      const issues = yield* checkHtmlFile(file, { browser })
+      if (issues.length === 0) {
+        yield* Console.log(`PASS: ${file}`)
+      } else {
+        for (const issue of issues) {
+          allIssues.push(`${file}: ${issue}`)
+        }
+      }
+    }
+
+    if (allIssues.length > 0) {
+      return yield* new CheckFailureError({ issues: allIssues })
+    }
+
+    return 0
+  })
+
+export const runCli = (
+  argv: ReadonlyArray<string>
+): Effect.Effect<number, VisualError> => {
+  const [command, ...rest] = argv
+  if (
+    command === undefined ||
+    command === "--help" ||
+    command === "-h" ||
+    command === "help"
+  ) {
+    return Console.log(HELP_TEXT).pipe(Effect.as(0))
+  }
+
+  switch (command) {
+    case "compile":
+      return runCompileCmd(rest)
+    case "pr":
+      return runPrCmd(rest)
+    case "check":
+      return runCheckCmd(rest)
+    case "schema":
+      return Console.log(JSON.stringify(SCHEMA_OVERVIEW, null, 2)).pipe(
+        Effect.as(0)
+      )
+    default:
+      return Effect.fail(
+        new CliUsageError({
+          message: `Unknown command "${command}". Run "effect-visual --help" for usage.`
+        })
+      )
+  }
+}
+
+if (import.meta.main) {
+  const exitCode = await Effect.runPromise(
+    runCli(process.argv.slice(2)).pipe(
+      Effect.catch((error) => {
+        const detail =
+          error._tag === "CheckFailureError"
+            ? error.issues.join("\n")
+            : error.message
+        return Console.error(`[${error._tag}] ${detail}`).pipe(Effect.as(1))
+      })
+    )
+  )
+  process.exitCode = exitCode
+}

@@ -1,0 +1,709 @@
+import { readFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { Effect, Option, Schema } from "effect"
+import { auditAccessibleNames, auditMarkup } from "effect-ui-extra/a11y"
+import { Window } from "happy-dom"
+
+const isGlobalElement = (value: unknown): value is globalThis.Element =>
+  typeof value === "object" &&
+  value !== null &&
+  "tagName" in value &&
+  "getAttribute" in value &&
+  "children" in value
+
+const openStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
+  Schema.StructWithRest(Schema.Struct(fields), [
+    Schema.Record(Schema.String, Schema.Unknown)
+  ])
+
+const MediaResponseSchema = openStruct({
+  success: Schema.optional(Schema.Boolean)
+})
+
+const EvalPayloadSchema = openStruct({
+  scheme: Schema.optional(Schema.String),
+  issues: Schema.optional(Schema.Array(Schema.String))
+})
+
+const EvalResponseSchema = openStruct({
+  data: Schema.optional(
+    openStruct({
+      result: Schema.optional(EvalPayloadSchema)
+    })
+  )
+})
+
+const ErrorsResponseSchema = openStruct({
+  data: Schema.optional(
+    openStruct({
+      errors: Schema.optional(Schema.Array(Schema.Unknown))
+    })
+  )
+})
+
+const ConsoleMessageSchema = openStruct({
+  type: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String)
+})
+
+const ConsoleResponseSchema = openStruct({
+  data: Schema.optional(
+    openStruct({
+      messages: Schema.optional(Schema.Array(ConsoleMessageSchema))
+    })
+  )
+})
+
+const decodeJson = <S extends Schema.Decoder<unknown, never>>(
+  schema: S,
+  raw: string
+): Option.Option<S["Type"]> => {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("{"))
+  const candidate = lines.at(-1)
+  if (candidate === undefined) return Option.none()
+  try {
+    const parsed: unknown = JSON.parse(candidate)
+    return Schema.decodeUnknownOption(schema, { onExcessProperty: "error" })(
+      parsed
+    )
+  } catch {
+    return Option.none()
+  }
+}
+
+const EXTERNAL_URL_RE = /^(?:https?:\/\/|\/\/)/i
+const CSS_EXTERNAL_URL_RE =
+  /(?:url\(\s*["']?(?:https?:\/\/|\/\/)|@import\s+(?:url\(\s*)?["'](?:https?:\/\/|\/\/))/i
+const GEIST_FONT_RE = /['"]Geist['"]/
+const VH_UNIT_RE = /\b\d+(?:\.\d+)?(?:d|l|s)?vh\b/i
+const HEIGHT_100_RE = /\b(?:min-|max-)?height\s*:\s*100%/i
+
+const RESOURCE_TAG_ATTRS: ReadonlyArray<
+  readonly [selector: string, attrs: ReadonlyArray<string>]
+> = [
+  ["link[href]", ["href"]],
+  ["script[src]", ["src"]],
+  ["img[src], img[srcset]", ["src", "srcset"]],
+  ["iframe[src]", ["src"]],
+  ["video[src], video[poster]", ["src", "poster"]],
+  ["audio[src]", ["src"]],
+  ["source[src], source[srcset]", ["src", "srcset"]],
+  ["embed[src]", ["src"]],
+  ["object[data]", ["data"]],
+  ["use[href], use[xlink\\:href]", ["href", "xlink:href"]],
+  ["image[href], image[xlink\\:href]", ["href", "xlink:href"]]
+]
+
+const INTERACTIVE_SEMANTIC_ROLES: ReadonlySet<string> = new Set([
+  "button",
+  "tab",
+  "link",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "checkbox",
+  "radio",
+  "switch"
+])
+
+const isExternalUrl = (raw: string): boolean => EXTERNAL_URL_RE.test(raw.trim())
+
+const extractSrcsetUrls = (srcset: string): ReadonlyArray<string> =>
+  srcset
+    .split(",")
+    .map((entry) => entry.trim().split(/\s+/)[0] ?? "")
+    .filter((url) => url.length > 0)
+
+const stripCssComments = (css: string): string =>
+  css.replace(/\/\*[\s\S]*?\*\//g, "")
+
+interface CssRuleBlock {
+  readonly selector: string
+  readonly body: string
+}
+
+const parseTopLevelCssRules = (css: string): ReadonlyArray<CssRuleBlock> => {
+  const cleaned = stripCssComments(css)
+  const rules: Array<CssRuleBlock> = []
+  let i = 0
+  const len = cleaned.length
+
+  while (i < len) {
+    const braceIdx = cleaned.indexOf("{", i)
+    if (braceIdx === -1) break
+    const selector = cleaned.slice(i, braceIdx).trim()
+    let depth = 1
+    let j = braceIdx + 1
+    while (j < len && depth > 0) {
+      const ch = cleaned[j]
+      if (ch === "{") depth++
+      else if (ch === "}") depth--
+      j++
+    }
+    const body = cleaned.slice(braceIdx + 1, j - 1).trim()
+    if (selector.startsWith("@media") || selector.startsWith("@supports")) {
+      rules.push(...parseTopLevelCssRules(body))
+    } else if (!selector.startsWith("@")) {
+      rules.push({ selector, body })
+    }
+    i = j
+  }
+  return rules
+}
+
+const selectorTargetsHtmlOrBody = (selector: string): boolean =>
+  selector
+    .split(",")
+    .map((s) => s.trim())
+    .some((part) => /^(?:html|body)(?:$|[.#:[\s>+~])/i.test(part))
+
+const selectorTargetsT3Body = (selector: string): boolean =>
+  selector
+    .split(",")
+    .map((s) => s.trim())
+    .some(
+      (part) =>
+        /^body(?:$|[.#:[])/i.test(part) &&
+        !/data-mode\s*=\s*["']?standalone/i.test(part)
+    )
+
+const hasOpaqueBackgroundDecl = (decls: string): boolean => {
+  const parts = decls.split(";")
+  for (const part of parts) {
+    const colon = part.indexOf(":")
+    if (colon === -1) continue
+    const prop = part.slice(0, colon).trim().toLowerCase()
+    if (prop !== "background" && prop !== "background-color") continue
+    const val = part
+      .slice(colon + 1)
+      .replace(/!important/gi, "")
+      .trim()
+      .toLowerCase()
+    if (
+      val.length > 0 &&
+      val !== "transparent" &&
+      val !== "none" &&
+      val !== "initial" &&
+      val !== "inherit" &&
+      val !== "unset"
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> => {
+  const issues: Array<string> = []
+  const win = new Window()
+
+  try {
+    const doc = new win.DOMParser().parseFromString(htmlText, "text/html")
+
+    const styleElements = Array.from(doc.querySelectorAll("style"))
+    const allCss = styleElements.map((el) => el.textContent ?? "").join("\n")
+
+    if (!GEIST_FONT_RE.test(allCss)) {
+      issues.push(
+        "Static check: missing explicit 'Geist' or \"Geist\" font declaration in <style>."
+      )
+    }
+
+    if (CSS_EXTERNAL_URL_RE.test(stripCssComments(allCss))) {
+      issues.push(
+        "Static check: <style> contains an external http(s):// or // URL reference."
+      )
+    }
+
+    for (const [selector, attrs] of RESOURCE_TAG_ATTRS) {
+      const elements = Array.from(doc.querySelectorAll(selector))
+      for (const el of elements) {
+        for (const attr of attrs) {
+          const val = el.getAttribute(attr)
+          if (val === null) continue
+          const candidates =
+            attr === "srcset" ? extractSrcsetUrls(val) : [val.trim()]
+          for (const url of candidates) {
+            if (isExternalUrl(url)) {
+              issues.push(
+                `Static check: external resource URL on <${el.tagName.toLowerCase()} ${attr}="${url}">.`
+              )
+            }
+          }
+        }
+      }
+    }
+
+    const inlineStyleEls = Array.from(doc.querySelectorAll("[style]"))
+    for (const el of inlineStyleEls) {
+      const styleVal = el.getAttribute("style") ?? ""
+      if (CSS_EXTERNAL_URL_RE.test(styleVal)) {
+        issues.push(
+          `Static check: inline style on <${el.tagName.toLowerCase()}> contains an external URL.`
+        )
+      }
+    }
+
+    const modeAttr = doc.body?.getAttribute("data-mode")
+    const isT3Mode = modeAttr !== "standalone"
+
+    for (const rule of parseTopLevelCssRules(allCss)) {
+      if (selectorTargetsHtmlOrBody(rule.selector)) {
+        if (VH_UNIT_RE.test(rule.body)) {
+          issues.push(
+            `Static check: html/body CSS rule "${rule.selector}" uses viewport height (vh) units.`
+          )
+        }
+        if (HEIGHT_100_RE.test(rule.body)) {
+          issues.push(
+            `Static check: html/body CSS rule "${rule.selector}" sets height: 100%.`
+          )
+        }
+      }
+      if (
+        isT3Mode &&
+        selectorTargetsT3Body(rule.selector) &&
+        hasOpaqueBackgroundDecl(rule.body)
+      ) {
+        issues.push(
+          `Static check: t3 mode body rule "${rule.selector}" sets an opaque background.`
+        )
+      }
+    }
+
+    const bodyInlineStyle = doc.body?.getAttribute("style") ?? ""
+    if (isT3Mode && hasOpaqueBackgroundDecl(bodyInlineStyle)) {
+      issues.push(
+        "Static check: t3 mode <body> inline style sets an opaque background."
+      )
+    }
+
+    const svgElements = Array.from(doc.querySelectorAll("svg"))
+    for (const svg of svgElements) {
+      const ariaHidden = svg.getAttribute("aria-hidden") === "true"
+      const role = svg.getAttribute("role")
+      const ariaLabel = (svg.getAttribute("aria-label") ?? "").trim()
+      if (!ariaHidden && (role !== "img" || ariaLabel.length === 0)) {
+        issues.push(
+          'Static check: <svg> must have aria-hidden="true" or both role="img" and a non-empty aria-label.'
+        )
+      }
+    }
+
+    const clickableNonSemantic = Array.from(
+      doc.querySelectorAll("div[onclick], span[onclick]")
+    )
+    for (const el of clickableNonSemantic) {
+      const role = (el.getAttribute("role") ?? "").trim().toLowerCase()
+      if (!INTERACTIVE_SEMANTIC_ROLES.has(role)) {
+        issues.push(
+          `Static check: <${el.tagName.toLowerCase()} onclick> lacks button/tab interactive role semantics.`
+        )
+      }
+    }
+
+    const bodyEl: unknown = doc.body
+    if (isGlobalElement(bodyEl)) {
+      for (const violation of auditMarkup(bodyEl.innerHTML)) {
+        issues.push(`Markup a11y [${violation.rule}]: ${violation.message}`)
+      }
+      const nameViolations = Effect.runSync(auditAccessibleNames(bodyEl))
+      for (const violation of nameViolations) {
+        issues.push(
+          `Accessible name [${violation.rule}]: ${violation.element}: ${violation.message}`
+        )
+      }
+    }
+  } finally {
+    win.close()
+  }
+
+  return issues
+}
+
+interface SpawnResult {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+const runAgentBrowser = (
+  args: ReadonlyArray<string>
+): Effect.Effect<SpawnResult, never> =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const proc = Bun.spawn(["agent-browser", ...args], {
+        stdout: "pipe",
+        stderr: "pipe"
+      })
+      const onAbort = () => {
+        try {
+          proc.kill()
+        } catch {
+          // Process already exited.
+        }
+      }
+      signal.addEventListener("abort", onAbort, { once: true })
+      try {
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited
+        ])
+        return { exitCode, stdout, stderr }
+      } finally {
+        signal.removeEventListener("abort", onAbort)
+      }
+    },
+    catch: (error) => (error instanceof Error ? error.message : String(error))
+  }).pipe(
+    Effect.catch((message) =>
+      Effect.succeed({ exitCode: -1, stdout: "", stderr: message })
+    )
+  )
+
+const BROWSER_AUDIT_SCRIPT = `(() => {
+  const issues = [];
+  const root = document.querySelector('.ev-root[data-ev-mounted="true"]');
+  if (!root) {
+    issues.push('missing mounted .ev-root[data-ev-mounted="true"]');
+  }
+
+  if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+    issues.push('horizontal overflow: scrollWidth=' + document.documentElement.scrollWidth + ' > innerWidth=' + window.innerWidth);
+  }
+
+  const probeCanvas = document.createElement('canvas');
+  const probeCtx = probeCanvas.getContext('2d');
+  if (probeCtx) {
+    const sample = 'mmmmmmmmmmlli0123456789@#%&WMQ';
+    probeCtx.font = '72px monospace';
+    const baseMono = probeCtx.measureText(sample).width;
+    probeCtx.font = '72px sans-serif';
+    const baseSans = probeCtx.measureText(sample).width;
+    probeCtx.font = '72px "Geist", monospace';
+    const testMono = probeCtx.measureText(sample).width;
+    probeCtx.font = '72px "Geist", sans-serif';
+    const testSans = probeCtx.measureText(sample).width;
+    if (Math.abs(testMono - baseMono) <= 0.5 && Math.abs(testSans - baseSans) <= 0.5) {
+      issues.push('Geist font did not render distinct glyphs (canvas metric check matched fallback)');
+    }
+  }
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 1;
+  colorCanvas.height = 1;
+  const colorCtx = colorCanvas.getContext('2d', { willReadFrequently: true });
+
+  const parseColor = (cssColor) => {
+    if (!colorCtx || !cssColor || cssColor === 'none') return [0, 0, 0, 0];
+    colorCtx.clearRect(0, 0, 1, 1);
+    colorCtx.fillStyle = 'rgba(0, 0, 0, 0)';
+    colorCtx.fillStyle = cssColor;
+    colorCtx.fillRect(0, 0, 1, 1);
+    const d = colorCtx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+
+  const composite = (fg, bg) => {
+    const a = fg[3] + bg[3] * (1 - fg[3]);
+    if (a === 0) return [0, 0, 0, 0];
+    return [
+      (fg[0] * fg[3] + bg[0] * bg[3] * (1 - fg[3])) / a,
+      (fg[1] * fg[3] + bg[1] * bg[3] * (1 - fg[3])) / a,
+      (fg[2] * fg[3] + bg[2] * bg[3] * (1 - fg[3])) / a,
+      a
+    ];
+  };
+
+  const relLum = (rgb) => {
+    const toLin = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin(rgb[0]) + 0.7152 * toLin(rgb[1]) + 0.0722 * toLin(rgb[2]);
+  };
+
+  const contrastRatio = (c1, c2) => {
+    const l1 = relLum(c1);
+    const l2 = relLum(c2);
+    const hi = Math.max(l1, l2);
+    const lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const pageBase = isDark ? [18, 18, 22, 1] : [255, 255, 255, 1];
+
+  const effectiveBg = (el) => {
+    const stack = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const cs = getComputedStyle(cur);
+      const bg = parseColor(cs.backgroundColor);
+      if (bg[3] > 0) stack.push(bg);
+      cur = cur.parentElement;
+    }
+    let acc = pageBase;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      acc = composite(stack[i], acc);
+    }
+    return acc;
+  };
+
+  const isVisible = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number.parseFloat(cs.opacity) === 0) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+
+  const isDisabled = (el) => {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.hasAttribute('disabled') || cur.getAttribute('aria-disabled') === 'true') return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  };
+
+  let smallFontCount = 0;
+  let lowContrastCount = 0;
+  const smallSamples = [];
+  const contrastSamples = [];
+
+  const elements = Array.from(document.querySelectorAll('body *'));
+  for (const el of elements) {
+    if (!isVisible(el)) continue;
+    const tag = el.tagName.toLowerCase();
+    const isSvgText = tag === 'text' || tag === 'tspan';
+    const hasDirectText = isSvgText
+      ? (el.textContent || '').trim().length > 0
+      : Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim().length > 0);
+    if (!hasDirectText) continue;
+
+    const cs = getComputedStyle(el);
+    let fontSize = Number.parseFloat(cs.fontSize);
+    if (isSvgText && typeof el.getScreenCTM === 'function') {
+      const ctm = el.getScreenCTM();
+      if (ctm) fontSize *= Math.hypot(ctm.a, ctm.b);
+    }
+    if (Number.isFinite(fontSize) && fontSize < 11.9) {
+      smallFontCount++;
+      if (smallSamples.length < 3) {
+        smallSamples.push(tag + '(' + fontSize.toFixed(1) + 'px:"' + (el.textContent || '').trim().slice(0, 24) + '")');
+      }
+    }
+
+    if (isDisabled(el)) continue;
+    const fgRaw = isSvgText ? parseColor(cs.fill) : parseColor(cs.color);
+    if (fgRaw[3] === 0) continue;
+    const bg = effectiveBg(el);
+    const fg = composite(fgRaw, bg);
+    const ratio = contrastRatio(fg, bg);
+    const weight = Number.parseInt(cs.fontWeight, 10) || 400;
+    const isLarge = fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
+    const minRatio = isLarge ? 3.0 : 4.5;
+    if (ratio < minRatio) {
+      lowContrastCount++;
+      if (contrastSamples.length < 3) {
+        contrastSamples.push(tag + '(' + ratio.toFixed(2) + ':1<min ' + minRatio + ':"' + (el.textContent || '').trim().slice(0, 24) + '")');
+      }
+    }
+  }
+
+  if (smallFontCount > 0) {
+    issues.push('text < 12px (' + smallFontCount + '): ' + smallSamples.join(', '));
+  }
+  if (lowContrastCount > 0) {
+    issues.push('WCAG contrast failure (' + lowContrastCount + '): ' + contrastSamples.join(', '));
+  }
+
+  return { scheme: isDark ? 'dark' : 'light', issues };
+})()`
+
+export const checkBrowserHtml = (
+  htmlPath: string
+): Effect.Effect<ReadonlyArray<string>, never> => {
+  const sessionId = `ev-check-${crypto.randomUUID().slice(0, 8)}`
+  const fileUrl = pathToFileURL(resolve(htmlPath)).href
+
+  const runCheck = Effect.gen(function* () {
+    const issues: Array<string> = []
+
+    const openRes = yield* runAgentBrowser([
+      "--session",
+      sessionId,
+      "--json",
+      "open",
+      fileUrl
+    ])
+    if (openRes.exitCode !== 0) {
+      issues.push(
+        `Browser check: failed to open ${fileUrl}: ${openRes.stderr || openRes.stdout}`
+      )
+      return issues
+    }
+
+    const schemes = ["light", "dark"] as const
+    const viewports = [390, 728] as const
+
+    for (const scheme of schemes) {
+      const mediaRes = yield* runAgentBrowser([
+        "--session",
+        sessionId,
+        "--json",
+        "set",
+        "media",
+        scheme
+      ])
+      const mediaParsed = decodeJson(MediaResponseSchema, mediaRes.stdout)
+      const mediaOk =
+        mediaRes.exitCode === 0 &&
+        Option.isSome(mediaParsed) &&
+        mediaParsed.value.success === true
+      if (!mediaOk) {
+        issues.push(
+          `Browser check [${scheme}]: set media failed (exit=${String(mediaRes.exitCode)}).`
+        )
+        continue
+      }
+
+      for (const viewportWidth of viewports) {
+        const vpRes = yield* runAgentBrowser([
+          "--session",
+          sessionId,
+          "--json",
+          "set",
+          "viewport",
+          String(viewportWidth),
+          "900"
+        ])
+        if (vpRes.exitCode !== 0) {
+          issues.push(
+            `Browser check [${scheme}@${String(viewportWidth)}px]: set viewport failed: ${vpRes.stderr || vpRes.stdout}`
+          )
+          continue
+        }
+
+        yield* runAgentBrowser(["--session", sessionId, "reload"])
+        yield* runAgentBrowser(["--session", sessionId, "wait", "400"])
+
+        const evalRes = yield* runAgentBrowser([
+          "--session",
+          sessionId,
+          "--json",
+          "eval",
+          BROWSER_AUDIT_SCRIPT
+        ])
+        if (evalRes.exitCode !== 0) {
+          issues.push(
+            `Browser check [${scheme}@${String(viewportWidth)}px]: eval failed: ${evalRes.stderr || evalRes.stdout}`
+          )
+          continue
+        }
+        const evalParsed = decodeJson(EvalResponseSchema, evalRes.stdout)
+        const payload = Option.isSome(evalParsed)
+          ? evalParsed.value.data?.result
+          : undefined
+        if (payload === undefined) {
+          issues.push(
+            `Browser check [${scheme}@${String(viewportWidth)}px]: empty or invalid audit payload.`
+          )
+          continue
+        }
+        if (payload.scheme !== scheme) {
+          issues.push(
+            `Browser check [${scheme}@${String(viewportWidth)}px]: expected ${scheme} color scheme, got ${String(payload.scheme)}.`
+          )
+        }
+        if (payload.issues !== undefined) {
+          for (const item of payload.issues) {
+            issues.push(
+              `Browser check [${scheme}@${String(viewportWidth)}px]: ${item}`
+            )
+          }
+        }
+      }
+    }
+
+    const errorsRes = yield* runAgentBrowser([
+      "--session",
+      sessionId,
+      "--json",
+      "errors"
+    ])
+    if (errorsRes.exitCode === 0) {
+      const errParsed = decodeJson(ErrorsResponseSchema, errorsRes.stdout)
+      const pageErrors = Option.isSome(errParsed)
+        ? errParsed.value.data?.errors
+        : undefined
+      if (pageErrors !== undefined && pageErrors.length > 0) {
+        for (const err of pageErrors) {
+          issues.push(`Browser uncaught error: ${JSON.stringify(err)}`)
+        }
+      }
+    }
+
+    const consoleRes = yield* runAgentBrowser([
+      "--session",
+      sessionId,
+      "--json",
+      "console"
+    ])
+    if (consoleRes.exitCode === 0) {
+      const conParsed = decodeJson(ConsoleResponseSchema, consoleRes.stdout)
+      const messages = Option.isSome(conParsed)
+        ? conParsed.value.data?.messages
+        : undefined
+      if (messages !== undefined) {
+        for (const entry of messages) {
+          if (entry.type === "error") {
+            issues.push(
+              `Browser console error: ${entry.text ?? JSON.stringify(entry)}`
+            )
+          }
+        }
+      }
+    }
+
+    return issues
+  })
+
+  return runCheck.pipe(
+    Effect.ensuring(
+      runAgentBrowser(["--session", sessionId, "close"]).pipe(Effect.asVoid)
+    )
+  )
+}
+
+export const checkHtmlFile = (
+  htmlPath: string,
+  options?: { readonly browser?: boolean }
+): Effect.Effect<ReadonlyArray<string>, never> =>
+  Effect.gen(function* () {
+    const readResult = yield* Effect.tryPromise({
+      try: (signal) => readFile(htmlPath, { encoding: "utf8", signal }),
+      catch: (error) => (error instanceof Error ? error.message : String(error))
+    }).pipe(
+      Effect.map((text) => ({ ok: true as const, text })),
+      Effect.catch((error) => Effect.succeed({ ok: false as const, error }))
+    )
+
+    if (!readResult.ok) {
+      return [`Failed to read ${htmlPath}: ${readResult.error}`]
+    }
+
+    const staticIssues = checkStaticHtml(readResult.text)
+    if (options?.browser !== true) {
+      return staticIssues
+    }
+
+    const browserIssues = yield* checkBrowserHtml(htmlPath)
+    return [...staticIssues, ...browserIssues]
+  })

@@ -1,0 +1,16 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: MaxFabian25/effect-config/.github/workflows/effect-verify.yml@ebb7775ee8959fa2581526622fca2cb420a4f430
+    with:
+      run-faults: true
+      test-command: "bun test"

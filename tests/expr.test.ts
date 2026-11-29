@@ -1,0 +1,60 @@
+import { describe, expect, test } from "bun:test"
+import { evalExpr } from "../src/core/expr.js"
+
+describe("evalExpr", () => {
+  test("evaluates arithmetic, precedence, power, and unary operators", () => {
+    expect(evalExpr(42, {})).toBe(42)
+    expect(evalExpr("2 + 3 * 4", {})).toBe(14)
+    expect(evalExpr("(2 + 3) * 4", {})).toBe(20)
+    expect(evalExpr("2 ^ 3 ^ 2", {})).toBe(512)
+    expect(evalExpr("2 ^ -3", {})).toBe(0.125)
+    expect(evalExpr("-2 ^ 2", {})).toBe(-4)
+    expect(evalExpr("1.5e2 + 50", {})).toBe(200)
+    expect(evalExpr("10 % 3", {})).toBe(1)
+    expect(evalExpr("!0", {})).toBe(1)
+    expect(evalExpr("!5", {})).toBe(0)
+  })
+
+  test("evaluates variables, booleans, comparisons, logical ops, and ternary", () => {
+    const vars = {
+      x: 10,
+      y: 20,
+      enabled: true,
+      disabled: false,
+      ratio: "0.5"
+    }
+    expect(evalExpr("enabled ? x * ratio : y", vars)).toBe(5)
+    expect(evalExpr("disabled ? x : y", vars)).toBe(20)
+    expect(evalExpr("x < y && enabled", vars)).toBe(1)
+    expect(evalExpr("x > y || disabled", vars)).toBe(0)
+    expect(evalExpr("x == 10 && y != 10", vars)).toBe(1)
+    expect(evalExpr("x <= 10 && y >= 20", vars)).toBe(1)
+  })
+
+  test("evaluates supported math functions", () => {
+    expect(evalExpr("min(3, 1, 2)", {})).toBe(1)
+    expect(evalExpr("max(3, 1, 2)", {})).toBe(3)
+    expect(evalExpr("round(2.6)", {})).toBe(3)
+    expect(evalExpr("floor(2.9)", {})).toBe(2)
+    expect(evalExpr("ceil(2.1)", {})).toBe(3)
+    expect(evalExpr("abs(-7)", {})).toBe(7)
+    expect(evalExpr("pow(2, 8)", {})).toBe(256)
+    expect(evalExpr("sqrt(81)", {})).toBe(9)
+    expect(evalExpr("log10(1000)", {})).toBe(3)
+    expect(evalExpr("clamp(15, 0, 10)", {})).toBe(10)
+    expect(evalExpr("clamp(-5, 0, 10)", {})).toBe(0)
+    expect(evalExpr("round(log(exp(4)))", {})).toBe(4)
+  })
+
+  test("rejects code injection, prototype properties, and malformed syntax with NaN", () => {
+    expect(Number.isNaN(evalExpr("process.exit(1)", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("constructor(1)", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("toString(1)", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("__proto__", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("constructor", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("toString", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("unknownFn(1)", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("1 + * 2", {}))).toBe(true)
+    expect(Number.isNaN(evalExpr("", {}))).toBe(true)
+  })
+})
