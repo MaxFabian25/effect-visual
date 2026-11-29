@@ -134,10 +134,8 @@ export const GraphView = GraphDef.make({
 
     const rawW = Math.max(320, layout.width)
     const rawH = Math.max(120, layout.height)
-    const vbW = rawW / model.zoom
-    const vbH = rawH / model.zoom
-    const vbX = (rawW - vbW) / 2 - model.panX
-    const vbY = (rawH - vbH) / 2 - model.panY
+    const scaledW = Math.round(rawW * model.zoom)
+    const scaledH = Math.round(rawH * model.zoom)
 
     const isNodeDimmed = (node: GraphNode): boolean => {
       if (model.activeGroup.length > 0 && node.group !== model.activeGroup) {
@@ -226,160 +224,167 @@ export const GraphView = GraphDef.make({
             .children("Reset")
         )
       ),
-      h.div.class("ev-canvas").children(
-        h.svg
-          .attrs({
-            width: String(rawW),
-            height: String(rawH),
-            viewBox: `${String(vbX)} ${String(vbY)} ${String(vbW)} ${String(vbH)}`,
-            role: "img",
-            "aria-label": block.ariaLabel
-          })
-          .children(
-            h.g.children(
-              ...layout.edges.map((pe) => {
-                const srcNode = nodeMap.get(pe.from)
-                const dstNode = nodeMap.get(pe.to)
-                const dimmed =
-                  (srcNode !== undefined && isNodeDimmed(srcNode)) ||
-                  (dstNode !== undefined && isNodeDimmed(dstNode))
-                const highlighted =
-                  selectedNode !== undefined &&
-                  blast !== undefined &&
-                  !dimmed &&
-                  (pe.from === selectedNode.id ||
-                    pe.to === selectedNode.id ||
-                    (blast.upstream.has(pe.from) &&
-                      (blast.upstream.has(pe.to) ||
-                        pe.to === selectedNode.id)) ||
-                    ((blast.downstream.has(pe.from) ||
-                      pe.from === selectedNode.id) &&
-                      blast.downstream.has(pe.to)))
-                const stroke = highlighted
-                  ? "var(--ev-accent)"
-                  : "var(--ev-border-strong)"
+      h.div
+        .class("ev-canvas")
+        .attrs(
+          model.zoom > 1 ? { style: "overflow: auto; max-height: 540px;" } : {}
+        )
+        .children(
+          h.svg
+            .attrs({
+              width: String(scaledW),
+              height: String(scaledH),
+              viewBox: `0 0 ${String(rawW)} ${String(rawH)}`,
+              role: "img",
+              "aria-label": block.ariaLabel
+            })
+            .children(
+              h.g.children(
+                ...layout.edges.map((pe) => {
+                  const srcNode = nodeMap.get(pe.from)
+                  const dstNode = nodeMap.get(pe.to)
+                  const dimmed =
+                    (srcNode !== undefined && isNodeDimmed(srcNode)) ||
+                    (dstNode !== undefined && isNodeDimmed(dstNode))
+                  const highlighted =
+                    selectedNode !== undefined &&
+                    blast !== undefined &&
+                    !dimmed &&
+                    (pe.from === selectedNode.id ||
+                      pe.to === selectedNode.id ||
+                      (blast.upstream.has(pe.from) &&
+                        (blast.upstream.has(pe.to) ||
+                          pe.to === selectedNode.id)) ||
+                      ((blast.downstream.has(pe.from) ||
+                        pe.from === selectedNode.id) &&
+                        blast.downstream.has(pe.to)))
+                  const stroke = highlighted
+                    ? "var(--ev-accent)"
+                    : "var(--ev-border-strong)"
 
-                return h.g.attrs(dimmed ? { opacity: "0.25" } : {}).children(
-                  h.path.attrs({
-                    d: pe.d,
-                    fill: "none",
-                    stroke,
-                    "stroke-width": highlighted ? "2" : "1.5",
-                    ...(pe.edge.style === "dashed" || pe.isBackEdge
-                      ? { "stroke-dasharray": "5 4" }
-                      : {})
-                  })
-                )
-              })
-            ),
-            h.g.children(
-              ...layout.nodes.map((pn) => {
-                const isSelected = pn.id === model.selectedNodeId
-                const isUp = blast?.upstream.has(pn.id) === true
-                const isDown = blast?.downstream.has(pn.id) === true
-                const dimmed = isNodeDimmed(pn.node)
-                const palette = isSelected
-                  ? toneColors("accent")
-                  : isUp
-                    ? toneColors("warn")
-                    : isDown
-                      ? toneColors("ok")
-                      : toneColors(pn.node.tone)
-                const cx = pn.x + pn.width / 2
-                const cy = pn.y + pn.height / 2
+                  return h.g.attrs(dimmed ? { opacity: "0.25" } : {}).children(
+                    h.path.attrs({
+                      d: pe.d,
+                      fill: "none",
+                      stroke,
+                      "stroke-width": highlighted ? "2" : "1.5",
+                      ...(pe.edge.style === "dashed" || pe.isBackEdge
+                        ? { "stroke-dasharray": "5 4" }
+                        : {})
+                    })
+                  )
+                })
+              ),
+              h.g.children(
+                ...layout.nodes.map((pn) => {
+                  const isSelected = pn.id === model.selectedNodeId
+                  const isUp = blast?.upstream.has(pn.id) === true
+                  const isDown = blast?.downstream.has(pn.id) === true
+                  const dimmed = isNodeDimmed(pn.node)
+                  const palette = isSelected
+                    ? toneColors("accent")
+                    : isUp
+                      ? toneColors("warn")
+                      : isDown
+                        ? toneColors("ok")
+                        : toneColors(pn.node.tone)
+                  const cx = pn.x + pn.width / 2
+                  const cy = pn.y + pn.height / 2
 
-                return h.g
-                  .attrs({
-                    style: "cursor: pointer",
-                    ...(dimmed ? { opacity: "0.28" } : {})
-                  })
-                  .on("click", GraphMessage.SelectNode({ nodeId: pn.id }))
-                  .children(
-                    h.rect.attrs({
-                      x: String(pn.x),
-                      y: String(pn.y),
-                      width: String(pn.width),
-                      height: String(pn.height),
-                      rx: "9",
-                      fill: palette.fill,
-                      stroke: palette.stroke,
-                      "stroke-width": isSelected ? "2.5" : "1.5"
-                    }),
-                    h.svgText
-                      .attrs({
-                        x: String(cx),
-                        y: String(pn.node.sub !== undefined ? cy - 3 : cy + 4),
-                        "text-anchor": "middle",
-                        "font-size": "13",
-                        "font-weight": isSelected ? "600" : "500",
-                        fill: palette.text
-                      })
-                      .children(pn.node.label),
-                    pn.node.sub !== undefined &&
+                  return h.g
+                    .attrs({
+                      style: "cursor: pointer",
+                      ...(dimmed ? { opacity: "0.28" } : {})
+                    })
+                    .on("click", GraphMessage.SelectNode({ nodeId: pn.id }))
+                    .children(
+                      h.rect.attrs({
+                        x: String(pn.x),
+                        y: String(pn.y),
+                        width: String(pn.width),
+                        height: String(pn.height),
+                        rx: "9",
+                        fill: palette.fill,
+                        stroke: palette.stroke,
+                        "stroke-width": isSelected ? "2.5" : "1.5"
+                      }),
                       h.svgText
                         .attrs({
                           x: String(cx),
-                          y: String(cy + 14),
+                          y: String(
+                            pn.node.sub !== undefined ? cy - 3 : cy + 4
+                          ),
                           "text-anchor": "middle",
-                          "font-size": "12",
-                          fill: "var(--ev-fg-muted)"
+                          "font-size": "13",
+                          "font-weight": isSelected ? "600" : "500",
+                          fill: palette.text
                         })
-                        .children(pn.node.sub)
-                  )
-              })
-            ),
-            h.g.children(
-              ...layout.edges.map((pe) => {
-                if (pe.edge.label === undefined) return false as const
-                const srcNode = nodeMap.get(pe.from)
-                const dstNode = nodeMap.get(pe.to)
-                const dimmed =
-                  (srcNode !== undefined && isNodeDimmed(srcNode)) ||
-                  (dstNode !== undefined && isNodeDimmed(dstNode))
-                const highlighted =
-                  selectedNode !== undefined &&
-                  blast !== undefined &&
-                  !dimmed &&
-                  (pe.from === selectedNode.id ||
-                    pe.to === selectedNode.id ||
-                    (blast.upstream.has(pe.from) &&
-                      (blast.upstream.has(pe.to) ||
-                        pe.to === selectedNode.id)) ||
-                    ((blast.downstream.has(pe.from) ||
-                      pe.from === selectedNode.id) &&
-                      blast.downstream.has(pe.to)))
-                return h.g.attrs(dimmed ? { opacity: "0.25" } : {}).children(
-                  h.rect.attrs({
-                    x: String(pe.lx - estimatePillWidth(pe.edge.label) / 2),
-                    y: String(pe.ly - 10),
-                    width: String(estimatePillWidth(pe.edge.label)),
-                    height: "20",
-                    rx: "5",
-                    fill: highlighted
-                      ? "var(--ev-accent-tint)"
-                      : "var(--ev-code-bg)",
-                    stroke: highlighted
-                      ? "var(--ev-accent)"
-                      : "var(--ev-hairline)",
-                    "stroke-width": "1"
-                  }),
-                  h.svgText
-                    .attrs({
-                      x: String(pe.lx),
-                      y: String(pe.ly + 4),
-                      "text-anchor": "middle",
-                      "font-size": "12",
-                      "font-weight": highlighted ? "600" : "500",
+                        .children(pn.node.label),
+                      pn.node.sub !== undefined &&
+                        h.svgText
+                          .attrs({
+                            x: String(cx),
+                            y: String(cy + 14),
+                            "text-anchor": "middle",
+                            "font-size": "12",
+                            fill: "var(--ev-fg-muted)"
+                          })
+                          .children(pn.node.sub)
+                    )
+                })
+              ),
+              h.g.children(
+                ...layout.edges.map((pe) => {
+                  if (pe.edge.label === undefined) return false as const
+                  const srcNode = nodeMap.get(pe.from)
+                  const dstNode = nodeMap.get(pe.to)
+                  const dimmed =
+                    (srcNode !== undefined && isNodeDimmed(srcNode)) ||
+                    (dstNode !== undefined && isNodeDimmed(dstNode))
+                  const highlighted =
+                    selectedNode !== undefined &&
+                    blast !== undefined &&
+                    !dimmed &&
+                    (pe.from === selectedNode.id ||
+                      pe.to === selectedNode.id ||
+                      (blast.upstream.has(pe.from) &&
+                        (blast.upstream.has(pe.to) ||
+                          pe.to === selectedNode.id)) ||
+                      ((blast.downstream.has(pe.from) ||
+                        pe.from === selectedNode.id) &&
+                        blast.downstream.has(pe.to)))
+                  return h.g.attrs(dimmed ? { opacity: "0.25" } : {}).children(
+                    h.rect.attrs({
+                      x: String(pe.lx - estimatePillWidth(pe.edge.label) / 2),
+                      y: String(pe.ly - 10),
+                      width: String(estimatePillWidth(pe.edge.label)),
+                      height: "20",
+                      rx: "5",
                       fill: highlighted
-                        ? "var(--ev-accent-text)"
-                        : "var(--ev-fg)"
-                    })
-                    .children(pe.edge.label)
-                )
-              })
+                        ? "var(--ev-accent-tint)"
+                        : "var(--ev-code-bg)",
+                      stroke: highlighted
+                        ? "var(--ev-accent)"
+                        : "var(--ev-hairline)",
+                      "stroke-width": "1"
+                    }),
+                    h.svgText
+                      .attrs({
+                        x: String(pe.lx),
+                        y: String(pe.ly + 4),
+                        "text-anchor": "middle",
+                        "font-size": "12",
+                        "font-weight": highlighted ? "600" : "500",
+                        fill: highlighted
+                          ? "var(--ev-accent-text)"
+                          : "var(--ev-fg)"
+                      })
+                      .children(pe.edge.label)
+                  )
+                })
+              )
             )
-          )
-      ),
+        ),
       block.nodes.length > 0 &&
         h.div.class("ev-toolbar").children(
           h.div.class("ev-toolbar-group").children(
@@ -426,7 +431,7 @@ export const GraphView = GraphDef.make({
                     .children(`${String(block.nodes.length)} nodes`),
                   h.span
                     .class("ev-badge")
-                    .children(`${String(block.edges.length)} edges`)
+                    .children(`${String(layout.edges.length)} edges`)
                 )
         )
     )

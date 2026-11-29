@@ -233,6 +233,11 @@ export const generateVisualStylesheet = (): string => {
   --ev-dur-spring: 340ms;
 }
 
+[data-color-scheme="light"] { color-scheme: light; }
+[data-color-scheme="dark"] { color-scheme: dark; }
+body[data-mode="standalone"]:has([data-color-scheme="light"]) { color-scheme: light; }
+body[data-mode="standalone"]:has([data-color-scheme="dark"]) { color-scheme: dark; }
+
 ${STYLES.map(renderPresetTokens).join("\n\n")}
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -311,6 +316,7 @@ body[data-mode="standalone"] .ev-root {
   line-height: 1.25;
   color: var(--ev-fg);
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .ev-sub {

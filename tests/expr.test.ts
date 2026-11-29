@@ -56,5 +56,7 @@ describe("evalExpr", () => {
     expect(Number.isNaN(evalExpr("unknownFn(1)", {}))).toBe(true)
     expect(Number.isNaN(evalExpr("1 + * 2", {}))).toBe(true)
     expect(Number.isNaN(evalExpr("", {}))).toBe(true)
+    const deep = `${"(".repeat(200)}1${")".repeat(200)}`
+    expect(Number.isNaN(evalExpr(deep, {}))).toBe(true)
   })
 })

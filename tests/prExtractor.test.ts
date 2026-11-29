@@ -108,6 +108,35 @@ describe("prExtractor", () => {
     expect(targets).not.toContain("pkg/sub/legacy.py")
   })
 
+  test("extractFileGraph resolves multi-line TypeScript and parenthesized Python imports", () => {
+    const graph = extractFileGraph([
+      {
+        filename: "src/blocks.ts",
+        patch: [
+          "@@ -1,4 +1,5 @@",
+          "+import {",
+          "+  BadgeSchema,",
+          "+  ToneSchema",
+          '+} from "./common.js"'
+        ].join("\n")
+      },
+      { filename: "src/common.ts", patch: "@@ -1 +1 @@\n+export const x = 1" },
+      {
+        filename: "pkg/app.py",
+        patch: "@@ -1 +1,2 @@\n+from . import (models, views)\n"
+      },
+      { filename: "pkg/models.py", patch: "@@ -1 +1 @@\n+x = 1" },
+      { filename: "pkg/views.py", patch: "@@ -1 +1 @@\n+y = 2" }
+    ])
+
+    const pairs = graph.edges.map((e) => `${e.from}->${e.to}`).sort()
+    expect(pairs).toEqual([
+      "pkg/app.py->pkg/models.py",
+      "pkg/app.py->pkg/views.py",
+      "src/blocks.ts->src/common.ts"
+    ])
+  })
+
   test("classifyFile categorizes core, tests, and mechanical files", () => {
     expect(classifyFile("src/core/expr.ts")).toBe("core")
     expect(classifyFile("tests/expr.test.ts")).toBe("tests")

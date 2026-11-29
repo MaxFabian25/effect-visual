@@ -152,8 +152,11 @@ const resolveVar = (
   return Number.NaN
 }
 
+const MAX_PARSE_DEPTH = 64
+
 class ExprParser {
   private pos = 0
+  private depth = 0
   private failed = false
   private readonly tokens: ReadonlyArray<Token>
   private readonly vars: Readonly<Record<string, number | boolean | string>>
@@ -207,15 +210,24 @@ class ExprParser {
   }
 
   private parseTernary(): number {
-    const cond = this.parseOr()
-    if (this.matchPunct("?")) {
-      const whenTrue = this.parseTernary()
-      if (!this.matchPunct(":")) return this.fail()
-      const whenFalse = this.parseTernary()
-      if (Number.isNaN(cond)) return Number.NaN
-      return cond !== 0 ? whenTrue : whenFalse
+    this.depth += 1
+    if (this.depth > MAX_PARSE_DEPTH) {
+      this.depth -= 1
+      return this.fail()
     }
-    return cond
+    try {
+      const cond = this.parseOr()
+      if (this.matchPunct("?")) {
+        const whenTrue = this.parseTernary()
+        if (!this.matchPunct(":")) return this.fail()
+        const whenFalse = this.parseTernary()
+        if (Number.isNaN(cond)) return Number.NaN
+        return cond !== 0 ? whenTrue : whenFalse
+      }
+      return cond
+    } finally {
+      this.depth -= 1
+    }
   }
 
   private parseOr(): number {

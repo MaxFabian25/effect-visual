@@ -23,7 +23,8 @@ const MediaResponseSchema = openStruct({
 
 const EvalPayloadSchema = openStruct({
   scheme: Schema.optional(Schema.String),
-  issues: Schema.optional(Schema.Array(Schema.String))
+  issues: Schema.optional(Schema.Array(Schema.String)),
+  mountedHtml: Schema.optional(Schema.String)
 })
 
 const EvalResponseSchema = openStruct({
@@ -196,6 +197,57 @@ const hasOpaqueBackgroundDecl = (decls: string): boolean => {
     }
   }
   return false
+}
+
+export const auditRenderedFragmentA11y = (
+  fragmentHtml: string
+): ReadonlyArray<string> => {
+  const issues: Array<string> = []
+  const win = new Window()
+  try {
+    const parser = new win.DOMParser()
+    const doc = parser.parseFromString(
+      `<!doctype html><html><body>${fragmentHtml}</body></html>`,
+      "text/html"
+    )
+    const svgElements = Array.from(doc.querySelectorAll("svg"))
+    for (const svg of svgElements) {
+      const ariaHidden = svg.getAttribute("aria-hidden") === "true"
+      const role = svg.getAttribute("role")
+      const ariaLabel = (svg.getAttribute("aria-label") ?? "").trim()
+      if (!ariaHidden && (role !== "img" || ariaLabel.length === 0)) {
+        issues.push(
+          'Mounted a11y: <svg> must have aria-hidden="true" or both role="img" and a non-empty aria-label.'
+        )
+      }
+    }
+    const clickableNonSemantic = Array.from(
+      doc.querySelectorAll("div[onclick], span[onclick]")
+    )
+    for (const el of clickableNonSemantic) {
+      const role = (el.getAttribute("role") ?? "").trim().toLowerCase()
+      if (!INTERACTIVE_SEMANTIC_ROLES.has(role)) {
+        issues.push(
+          `Mounted a11y: <${el.tagName.toLowerCase()} onclick> lacks button/tab interactive role semantics.`
+        )
+      }
+    }
+    const bodyEl: unknown = doc.body
+    if (isGlobalElement(bodyEl)) {
+      for (const violation of auditMarkup(bodyEl.innerHTML)) {
+        issues.push(`Markup a11y [${violation.rule}]: ${violation.message}`)
+      }
+      const nameViolations = Effect.runSync(auditAccessibleNames(bodyEl))
+      for (const violation of nameViolations) {
+        issues.push(
+          `Accessible name [${violation.rule}]: ${violation.element}: ${violation.message}`
+        )
+      }
+    }
+  } finally {
+    win.close()
+  }
+  return issues
 }
 
 export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> => {
@@ -524,7 +576,7 @@ const BROWSER_AUDIT_SCRIPT = `(() => {
     issues.push('WCAG contrast failure (' + lowContrastCount + '): ' + contrastSamples.join(', '));
   }
 
-  return { scheme: isDark ? 'dark' : 'light', issues };
+  return { scheme: isDark ? 'dark' : 'light', issues, mountedHtml: root ? root.outerHTML : '' };
 })()`
 
 export const checkBrowserHtml = (
@@ -627,6 +679,16 @@ export const checkBrowserHtml = (
             issues.push(
               `Browser check [${scheme}@${String(viewportWidth)}px]: ${item}`
             )
+          }
+        }
+        if (
+          scheme === "light" &&
+          viewportWidth === 728 &&
+          payload.mountedHtml !== undefined &&
+          payload.mountedHtml.length > 0
+        ) {
+          for (const item of auditRenderedFragmentA11y(payload.mountedHtml)) {
+            issues.push(`Browser mounted a11y: ${item}`)
           }
         }
       }

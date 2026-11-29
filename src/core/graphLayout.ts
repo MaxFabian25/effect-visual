@@ -154,13 +154,30 @@ const computeRanks = (
   return rank
 }
 
-const routeEdge = (
+interface RawRoutedEdge {
+  readonly edge: GraphEdge
+  readonly from: string
+  readonly to: string
+  readonly x1: number
+  readonly y1: number
+  readonly cx1: number
+  readonly cy1: number
+  readonly cx2: number
+  readonly cy2: number
+  readonly x2: number
+  readonly y2: number
+  readonly lx: number
+  readonly ly: number
+  readonly isBackEdge: boolean
+}
+
+const routeEdgeRaw = (
   edge: GraphEdge,
   src: PositionedGraphNode,
   dst: PositionedGraphNode,
   orientation: LayoutOrientation,
   isBackEdge: boolean
-): PositionedGraphEdge => {
+): RawRoutedEdge => {
   if (src.id === dst.id) {
     const x1 = round1(src.x + src.width)
     const y1 = round1(src.y + src.height * 0.3)
@@ -169,10 +186,24 @@ const routeEdge = (
     const cx = round1(x1 + 42)
     const cy1 = round1(y1 - 24)
     const cy2 = round1(y2 + 24)
-    const d = `M ${x1} ${y1} C ${cx} ${cy1}, ${cx} ${cy2}, ${x2} ${y2}`
     const lx = round1(cubicPoint(0.5, x1, cx, cx, x2) + 8)
     const ly = round1(cubicPoint(0.5, y1, cy1, cy2, y2))
-    return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge: true }
+    return {
+      edge,
+      from: edge.from,
+      to: edge.to,
+      x1,
+      y1,
+      cx1: cx,
+      cy1,
+      cx2: cx,
+      cy2,
+      x2,
+      y2,
+      lx,
+      ly,
+      isBackEdge: true
+    }
   }
 
   if (orientation === "horizontal") {
@@ -181,12 +212,26 @@ const routeEdge = (
       const y1 = round1(src.y)
       const x2 = round1(dst.x + dst.width / 2)
       const y2 = round1(dst.y)
-      const arc = Math.min(80, Math.max(36, Math.abs(x1 - x2) * 0.18))
+      const arc = Math.min(80, Math.max(40, Math.abs(x1 - x2) * 0.18))
       const topY = round1(Math.min(y1, y2) - arc)
-      const d = `M ${x1} ${y1} C ${x1} ${topY}, ${x2} ${topY}, ${x2} ${y2}`
       const lx = round1(cubicPoint(0.5, x1, x1, x2, x2))
       const ly = round1(cubicPoint(0.5, y1, topY, topY, y2))
-      return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge }
+      return {
+        edge,
+        from: edge.from,
+        to: edge.to,
+        x1,
+        y1,
+        cx1: x1,
+        cy1: topY,
+        cx2: x2,
+        cy2: topY,
+        x2,
+        y2,
+        lx,
+        ly,
+        isBackEdge
+      }
     }
 
     const x1 = round1(src.x + src.width)
@@ -196,10 +241,24 @@ const routeEdge = (
     const dx = round1(Math.max(32, Math.abs(x2 - x1) * 0.45))
     const cx1 = round1(x1 + dx)
     const cx2 = round1(x2 - dx)
-    const d = `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`
     const lx = round1(cubicPoint(0.5, x1, cx1, cx2, x2))
     const ly = round1(cubicPoint(0.5, y1, y1, y2, y2))
-    return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge }
+    return {
+      edge,
+      from: edge.from,
+      to: edge.to,
+      x1,
+      y1,
+      cx1,
+      cy1: y1,
+      cx2,
+      cy2: y2,
+      x2,
+      y2,
+      lx,
+      ly,
+      isBackEdge
+    }
   }
 
   // Vertical layout
@@ -208,11 +267,25 @@ const routeEdge = (
     const y1 = round1(src.y + src.height / 2)
     const x2 = round1(dst.x + dst.width)
     const y2 = round1(dst.y + dst.height / 2)
-    const sideX = round1(Math.max(x1, x2) + 42)
-    const d = `M ${x1} ${y1} C ${sideX} ${y1}, ${sideX} ${y2}, ${x2} ${y2}`
+    const sideX = round1(Math.max(x1, x2) + 46)
     const lx = round1(cubicPoint(0.5, x1, sideX, sideX, x2))
     const ly = round1(cubicPoint(0.5, y1, y1, y2, y2))
-    return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge }
+    return {
+      edge,
+      from: edge.from,
+      to: edge.to,
+      x1,
+      y1,
+      cx1: sideX,
+      cy1: y1,
+      cx2: sideX,
+      cy2: y2,
+      x2,
+      y2,
+      lx,
+      ly,
+      isBackEdge
+    }
   }
 
   const x1 = round1(src.x + src.width / 2)
@@ -227,15 +300,43 @@ const routeEdge = (
       x1 >= x2
         ? round1(Math.max(src.x + src.width, dst.x + dst.width) + 46)
         : round1(Math.min(src.x, dst.x) - 46)
-    const d = `M ${x1} ${y1} C ${swingX} ${cy1}, ${swingX} ${cy2}, ${x2} ${y2}`
     const lx = round1(cubicPoint(0.5, x1, swingX, swingX, x2))
     const ly = round1(cubicPoint(0.5, y1, cy1, cy2, y2))
-    return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge }
+    return {
+      edge,
+      from: edge.from,
+      to: edge.to,
+      x1,
+      y1,
+      cx1: swingX,
+      cy1,
+      cx2: swingX,
+      cy2,
+      x2,
+      y2,
+      lx,
+      ly,
+      isBackEdge
+    }
   }
-  const d = `M ${x1} ${y1} C ${x1} ${cy1}, ${x2} ${cy2}, ${x2} ${y2}`
   const lx = round1(cubicPoint(0.5, x1, x1, x2, x2))
   const ly = round1(cubicPoint(0.5, y1, cy1, cy2, y2))
-  return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge }
+  return {
+    edge,
+    from: edge.from,
+    to: edge.to,
+    x1,
+    y1,
+    cx1: x1,
+    cy1,
+    cx2: x2,
+    cy2,
+    x2,
+    y2,
+    lx,
+    ly,
+    isBackEdge
+  }
 }
 
 export const computeGraphLayout = (
@@ -369,25 +470,80 @@ export const computeGraphLayout = (
     layoutHeight = currentY + PAD
   }
 
-  const positionedEdges: Array<PositionedGraphEdge> = []
+  const rawEdges: Array<RawRoutedEdge> = []
   for (let i = 0; i < validEdges.length; i += 1) {
     const edge = validEdges[i]
     if (edge === undefined) continue
     const src = positionedById.get(edge.from)
     const dst = positionedById.get(edge.to)
     if (src === undefined || dst === undefined) continue
-    const routed = routeEdge(edge, src, dst, orientation, backEdges.has(i))
-    const labelHalfW =
-      edge.label !== undefined ? Math.max(24, edge.label.length * 3.8 + 10) : 12
-    layoutWidth = Math.max(layoutWidth, routed.lx + labelHalfW + PAD)
-    positionedEdges.push(routed)
+    rawEdges.push(routeEdgeRaw(edge, src, dst, orientation, backEdges.has(i)))
   }
+
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = 0
+  let maxY = 0
+
+  for (const pn of positionedNodes) {
+    minX = Math.min(minX, pn.x)
+    minY = Math.min(minY, pn.y)
+    maxX = Math.max(maxX, pn.x + pn.width)
+    maxY = Math.max(maxY, pn.y + pn.height)
+  }
+
+  for (const re of rawEdges) {
+    const labelHalfW =
+      re.edge.label !== undefined
+        ? Math.max(24, re.edge.label.length * 3.8 + 10)
+        : 12
+    const labelHalfH = re.edge.label !== undefined ? 12 : 4
+    minX = Math.min(minX, re.x1, re.x2, re.cx1, re.cx2, re.lx - labelHalfW)
+    maxX = Math.max(maxX, re.x1, re.x2, re.cx1, re.cx2, re.lx + labelHalfW)
+    minY = Math.min(minY, re.y1, re.y2, re.cy1, re.cy2, re.ly - labelHalfH)
+    maxY = Math.max(maxY, re.y1, re.y2, re.cy1, re.cy2, re.ly + labelHalfH)
+  }
+
+  const shiftX = Number.isFinite(minX) && minX < PAD ? round1(PAD - minX) : 0
+  const shiftY = Number.isFinite(minY) && minY < PAD ? round1(PAD - minY) : 0
+
+  const shiftedNodes: Array<PositionedGraphNode> =
+    shiftX === 0 && shiftY === 0
+      ? positionedNodes
+      : positionedNodes.map((pn) => ({
+          ...pn,
+          x: round1(pn.x + shiftX),
+          y: round1(pn.y + shiftY)
+        }))
+
+  const positionedEdges: Array<PositionedGraphEdge> = rawEdges.map((re) => {
+    const x1 = round1(re.x1 + shiftX)
+    const y1 = round1(re.y1 + shiftY)
+    const cx1 = round1(re.cx1 + shiftX)
+    const cy1 = round1(re.cy1 + shiftY)
+    const cx2 = round1(re.cx2 + shiftX)
+    const cy2 = round1(re.cy2 + shiftY)
+    const x2 = round1(re.x2 + shiftX)
+    const y2 = round1(re.y2 + shiftY)
+    return {
+      edge: re.edge,
+      from: re.from,
+      to: re.to,
+      d: `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`,
+      lx: round1(re.lx + shiftX),
+      ly: round1(re.ly + shiftY),
+      isBackEdge: re.isBackEdge
+    }
+  })
+
+  layoutWidth = Math.max(layoutWidth + shiftX, maxX + shiftX + PAD)
+  layoutHeight = Math.max(layoutHeight + shiftY, maxY + shiftY + PAD)
 
   return {
     width: round1(layoutWidth),
     height: round1(layoutHeight),
     orientation,
-    nodes: positionedNodes,
+    nodes: shiftedNodes,
     edges: positionedEdges
   }
 }

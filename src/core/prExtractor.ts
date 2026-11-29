@@ -415,25 +415,53 @@ const extractFileImports = (
   const baseDir = dirnamePosix(file)
 
   if (/\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs)$/.test(lower)) {
-    const reFrom = /(?:import|export)\s+[^'"]*?\bfrom\s+['"]([^'"]+)['"]/g
+    const joined = codeLines.join("\n")
+    const reFrom =
+      /(?:import|export)\s+(?:type\s+)?[\s\S]*?\bfrom\s+['"]([^'"]+)['"]/g
     const reBare = /\bimport\s+['"]([^'"]+)['"]/g
     const reDyn = /\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g
-    for (const line of codeLines) {
-      for (const re of [reFrom, reBare, reDyn]) {
-        re.lastIndex = 0
-        let m: RegExpExecArray | null
-        while ((m = re.exec(line)) !== null) {
-          const spec = m[1]
-          if (spec === undefined) continue
-          const resolved = resolveJsImport(file, spec, knownFiles)
-          if (resolved !== null && resolved !== file) targets.add(resolved)
-        }
+    const reClosingFrom = /^\s*\}\s*from\s+['"]([^'"]+)['"]/gm
+    for (const re of [reFrom, reBare, reDyn, reClosingFrom]) {
+      re.lastIndex = 0
+      let m: RegExpExecArray | null
+      while ((m = re.exec(joined)) !== null) {
+        const spec = m[1]
+        if (spec === undefined) continue
+        const resolved = resolveJsImport(file, spec, knownFiles)
+        if (resolved !== null && resolved !== file) targets.add(resolved)
       }
     }
     return [...targets]
   }
 
   if (lower.endsWith(".py")) {
+    const joinedPy = codeLines
+      .map((line) => line.replace(/#.*$/, ""))
+      .join("\n")
+    const reMultiRelFrom =
+      /(?:^|\n)\s*from\s+(\.+)([A-Za-z0-9_.]*)\s+import\s*\(([\s\S]*?)\)/g
+    let mm: RegExpExecArray | null
+    while ((mm = reMultiRelFrom.exec(joinedPy)) !== null) {
+      const dots = (mm[1] ?? "").length
+      const mod = mm[2] ?? ""
+      const body = mm[3] ?? ""
+      if (mod.length > 0) {
+        const resolved = resolvePyModulePath(baseDir, dots, mod, knownFiles)
+        if (resolved !== null && resolved !== file) targets.add(resolved)
+      } else {
+        for (const item of body.split(",")) {
+          const name =
+            item
+              .trim()
+              .split(/\s+as\s+/)[0]
+              ?.trim() ?? ""
+          if (name.length === 0 || name === "*") continue
+          const resolved = resolvePyModulePath(baseDir, dots, name, knownFiles)
+          if (resolved !== null && resolved !== file) targets.add(resolved)
+        }
+      }
+    }
+
     const reRelFrom = /^\s*from\s+(\.+)([A-Za-z0-9_.]*)\s+import\s+(.+)$/
     const reAbsFrom = /^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+(.+)$/
     const reImport = /^\s*import\s+(.+)$/
@@ -443,13 +471,15 @@ const extractFileImports = (
       if (mRel !== null) {
         const dots = (mRel[1] ?? "").length
         const mod = mRel[2] ?? ""
-        const namesPart = (mRel[3] ?? "").replace(/[()#].*$/, "")
+        const namesPart = (mRel[3] ?? "")
+          .replace(/#.*$/, "")
+          .replace(/[()]/g, "")
 
         if (mod.length > 0) {
           const resolved = resolvePyModulePath(baseDir, dots, mod, knownFiles)
           if (resolved !== null && resolved !== file) targets.add(resolved)
         } else {
-          // `from . import models` or `from . import a, b as c`
+          // `from . import models` or `from . import (models, views)`
           for (const item of namesPart.split(",")) {
             const name =
               item

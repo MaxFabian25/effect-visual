@@ -8,7 +8,11 @@ import {
   escapeHtml,
   safeJsonForScript
 } from "../src/compiler/build.js"
-import { checkStaticHtml } from "../src/compiler/check.js"
+import {
+  auditRenderedFragmentA11y,
+  checkStaticHtml
+} from "../src/compiler/check.js"
+import { computeGraphLayout } from "../src/core/graphLayout.js"
 import { parsePrRef } from "../src/compiler/prLoader.js"
 import { PanelBlockSchema } from "../src/schema/blocks.js"
 
@@ -195,5 +199,44 @@ describe("compileVisualDocument end-to-end", () => {
     expect(result.html).toContain('id="ev-app"')
     expect(result.html).toContain('id="ev-spec-json"')
     expect(checkStaticHtml(result.html)).toEqual([])
+  })
+
+  test("computeGraphLayout shifts cyclic back edges and wide labels into positive bounds", () => {
+    const layout = computeGraphLayout(
+      [
+        { id: "a", label: "Queue" },
+        { id: "b", label: "Worker" },
+        { id: "c", label: "Store" }
+      ],
+      [
+        { from: "a", to: "b", label: "pull" },
+        { from: "b", to: "c", label: "write" },
+        { from: "c", to: "a", label: "retry" }
+      ],
+      760
+    )
+    expect(layout.orientation).toBe("horizontal")
+    for (const n of layout.nodes) {
+      expect(n.x).toBeGreaterThanOrEqual(24)
+      expect(n.y).toBeGreaterThanOrEqual(24)
+      expect(n.x + n.width).toBeLessThanOrEqual(layout.width)
+      expect(n.y + n.height).toBeLessThanOrEqual(layout.height)
+    }
+    for (const e of layout.edges) {
+      expect(e.lx).toBeGreaterThan(0)
+      expect(e.ly).toBeGreaterThan(12)
+      expect(e.lx).toBeLessThan(layout.width)
+      expect(e.ly).toBeLessThan(layout.height)
+    }
+  })
+
+  test("auditRenderedFragmentA11y catches unlabelled SVG, div onclick, and nameless button", () => {
+    const issues = auditRenderedFragmentA11y(
+      '<div class="ev-root"><svg viewBox="0 0 10 10"></svg><div onclick="x()">hi</div><button type="button"></button></div>'
+    )
+    const joined = issues.join("\n")
+    expect(joined).toContain("<svg>")
+    expect(joined).toContain("onclick")
+    expect(joined).toContain("Accessible name")
   })
 })

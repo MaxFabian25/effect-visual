@@ -403,7 +403,11 @@ describe("Interactive MVU components", () => {
         .click(HtmlLocator.role("button", { name: "Tests (1)" }))
         .expect(HtmlLocator.role("button", { name: "Tests (1)" }))
         .toHaveAttribute("aria-pressed", "true")
-        .click(HtmlLocator.role("checkbox", { name: "Reviewed" }))
+        .click(
+          HtmlLocator.role("checkbox", {
+            name: "Mark tests/app.test.ts as reviewed"
+          })
+        )
         .expect(Locator.text("1 / 3 reviewed"))
         .toExist()
     }).pipe(Effect.scoped, Effect.runSync)

@@ -16,6 +16,28 @@ import type {
 import { GraphView } from "./GraphView.js"
 import { renderSyntaxTokens } from "./PanelView.js"
 
+const parsedDiffCache = new Map<string, ReturnType<typeof parseDiff>>()
+
+const getCachedParsedDiff = (
+  file: PrFile,
+  hideImports: boolean,
+  hideWhitespace: boolean
+): ReturnType<typeof parseDiff> => {
+  const commentKey =
+    file.comments !== undefined ? JSON.stringify(file.comments) : ""
+  const cacheKey = `${file.filename}\u0000${hideImports ? "1" : "0"}${hideWhitespace ? "1" : "0"}\u0000${String(file.patch.length)}\u0000${file.patch.slice(0, 64)}\u0000${commentKey}`
+  const hit = parsedDiffCache.get(cacheKey)
+  if (hit !== undefined) return hit
+  if (parsedDiffCache.size > 256) parsedDiffCache.clear()
+  const computed = parseDiff(file.patch, {
+    hideImports,
+    hideWhitespace,
+    ...(file.comments !== undefined ? { comments: file.comments } : {})
+  })
+  parsedDiffCache.set(cacheKey, computed)
+  return computed
+}
+
 const CategoryFilterSchema = Schema.Literals([
   "all",
   "core",
@@ -464,16 +486,11 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
           const isFocused = idx === model.focusedIndex
           const lang = file.lang ?? detectLangFromPath(file.filename)
           const parsed = isOpen
-            ? parseDiff(file.patch, {
-                hideImports: model.hideImports,
-                hideWhitespace: model.hideWhitespace,
-                ...(file.comments !== undefined
-                  ? { comments: file.comments }
-                  : {})
-              })
+            ? getCachedParsedDiff(file, model.hideImports, model.hideWhitespace)
             : undefined
 
           return h.article
+            .key(file.filename)
             .class("ev-card")
             .attrs({
               "data-reviewed": String(isReviewed),
@@ -492,7 +509,12 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
                       "click",
                       PrWorkbenchMessage.ToggleFile({ filename: file.filename })
                     )
-                    .children(isOpen ? "▾" : "▸", file.filename),
+                    .children(
+                      h.span
+                        .attr("aria-hidden", "true")
+                        .children(isOpen ? "▾" : "▸"),
+                      file.filename
+                    ),
                   h.span
                     .class("ev-badge", statusTone(file.status))
                     .children(file.status),
@@ -506,7 +528,10 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
                 ),
                 h.label.class("ev-review-check").children(
                   h.input
-                    .attr("type", "checkbox")
+                    .attrs({
+                      type: "checkbox",
+                      "aria-label": `Mark ${file.filename} as reviewed`
+                    })
                     .checked(isReviewed)
                     .on(
                       "change",
