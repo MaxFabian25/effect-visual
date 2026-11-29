@@ -135,16 +135,27 @@ export const PlaygroundView = PlaygroundDef.make({
     const { block } = h.props
     const presets = block.presets ?? []
 
+    const evalScope: Record<string, number | boolean | string> = {
+      ...model.values
+    }
+    const evaluatedOutputs = block.outputs.map((out) => {
+      const val = evalExpr(out.expr, evalScope)
+      if (Number.isFinite(val)) {
+        evalScope[out.id] = val
+      }
+      return { out, val }
+    })
+
     const linkedChartBlock: ChartBlock | undefined =
       block.chart !== undefined
         ? ChartBlockSchema.make({
-            title: `${block.title} — Chart`,
+            title: block.chart.ariaLabel,
             ariaLabel: block.chart.ariaLabel,
             chartType: block.chart.chartType,
             categories: block.chart.categories,
             series: block.chart.series.map((s) => ({
               name: s.name,
-              values: s.values.map((v) => resolveFinite(v, model.values))
+              values: s.values.map((v) => resolveFinite(v, evalScope))
             })),
             ...(block.chart.unit !== undefined
               ? { unit: block.chart.unit }
@@ -154,7 +165,7 @@ export const PlaygroundView = PlaygroundDef.make({
                   referenceLine: {
                     value: resolveFinite(
                       block.chart.referenceLine.value,
-                      model.values
+                      evalScope
                     ),
                     ...(block.chart.referenceLine.label !== undefined
                       ? { label: block.chart.referenceLine.label }
@@ -294,8 +305,7 @@ export const PlaygroundView = PlaygroundDef.make({
         .class("ev-kpis")
         .attr("aria-live", "polite")
         .children(
-          ...block.outputs.map((out) => {
-            const val = evalExpr(out.expr, model.values)
+          ...evaluatedOutputs.map(({ out, val }) => {
             const formatted = formatOutput(out, val)
             return h.div
               .class("ev-kpi")
@@ -312,7 +322,7 @@ export const PlaygroundView = PlaygroundDef.make({
       linkedChartBlock !== undefined &&
         ChartView(h, {
           key: "linked-chart",
-          props: { block: linkedChartBlock }
+          props: { block: linkedChartBlock, embedded: true }
         })
     )
   }

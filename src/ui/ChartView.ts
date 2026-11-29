@@ -18,7 +18,8 @@ const seriesColor = (index: number): string =>
   CHART_COLORS[index % CHART_COLORS.length] ?? "var(--ev-chart-1)"
 
 const ChartPropsSchema = Schema.Struct({
-  block: ChartBlockSchema
+  block: ChartBlockSchema,
+  embedded: Schema.optional(Schema.Boolean)
 })
 
 const ChartModelSchema = Schema.Struct({
@@ -827,6 +828,102 @@ export const ChartView = ChartDef.make({
     const showLegend =
       block.series.length > 1 || block.chartType === "waterfall"
 
+    const chartBody = [
+      h.div
+        .class("ev-chart-box")
+        .children(
+          showLegend &&
+            h.div
+              .class("ev-chart-legend")
+              .children(
+                ...(block.chartType === "waterfall"
+                  ? [
+                      h.span
+                        .class("ev-legend-item")
+                        .children(
+                          h.span
+                            .class("ev-legend-swatch")
+                            .attr("style", `background: ${seriesColor(0)}`),
+                          "Start"
+                        ),
+                      h.span
+                        .class("ev-legend-item")
+                        .children(
+                          h.span
+                            .class("ev-legend-swatch")
+                            .attr("style", "background: var(--ev-success)"),
+                          "Increase"
+                        ),
+                      h.span
+                        .class("ev-legend-item")
+                        .children(
+                          h.span
+                            .class("ev-legend-swatch")
+                            .attr("style", "background: var(--ev-danger)"),
+                          "Decrease"
+                        )
+                    ]
+                  : block.series.map((s, idx) =>
+                      h.span
+                        .class("ev-legend-item")
+                        .children(
+                          h.span
+                            .class("ev-legend-swatch")
+                            .attr("style", `background: ${seriesColor(idx)}`),
+                          s.name
+                        )
+                    ))
+              ),
+          renderChartSvg(h, block, model.activeLabel),
+          h.div
+            .class("ev-chart-readout")
+            .attr("style", "font-variant-numeric: tabular-nums")
+            .attr("aria-live", "polite")
+            .children(readoutText)
+        ),
+      block.source !== undefined &&
+        h.div.class("ev-chart-source").children(`Source: ${block.source}`),
+      h.details
+        .class("ev-fold")
+        .children(
+          h.summary("Data table"),
+          h.div
+            .class("ev-table-wrap")
+            .children(
+              h.table
+                .class("ev-table")
+                .children(
+                  h.thead.children(
+                    h.tr.children(
+                      h.th("Category"),
+                      ...block.series.map((s) =>
+                        h.th.class("ev-num").children(s.name)
+                      )
+                    )
+                  ),
+                  h.tbody.children(
+                    ...block.categories.map((cat, idx) =>
+                      h.tr.children(
+                        h.td(cat),
+                        ...block.series.map((s) =>
+                          h.td
+                            .class("ev-num")
+                            .children(
+                              formatNumber(s.values[idx] ?? 0, block.unit)
+                            )
+                        )
+                      )
+                    )
+                  )
+                )
+            )
+        )
+    ] as const
+
+    if (h.props.embedded === true) {
+      return h.div.children(...chartBody)
+    }
+
     return h.section
       .class("ev-panel")
       .children(
@@ -839,95 +936,7 @@ export const ChartView = ChartDef.make({
                 h.p.class("ev-sub").children(block.subtitle)
             )
           ),
-        h.div
-          .class("ev-chart-box")
-          .children(
-            showLegend &&
-              h.div
-                .class("ev-chart-legend")
-                .children(
-                  ...(block.chartType === "waterfall"
-                    ? [
-                        h.span
-                          .class("ev-legend-item")
-                          .children(
-                            h.span
-                              .class("ev-legend-swatch")
-                              .attr("style", `background: ${seriesColor(0)}`),
-                            "Start"
-                          ),
-                        h.span
-                          .class("ev-legend-item")
-                          .children(
-                            h.span
-                              .class("ev-legend-swatch")
-                              .attr("style", "background: var(--ev-success)"),
-                            "Increase"
-                          ),
-                        h.span
-                          .class("ev-legend-item")
-                          .children(
-                            h.span
-                              .class("ev-legend-swatch")
-                              .attr("style", "background: var(--ev-danger)"),
-                            "Decrease"
-                          )
-                      ]
-                    : block.series.map((s, idx) =>
-                        h.span
-                          .class("ev-legend-item")
-                          .children(
-                            h.span
-                              .class("ev-legend-swatch")
-                              .attr("style", `background: ${seriesColor(idx)}`),
-                            s.name
-                          )
-                      ))
-                ),
-            renderChartSvg(h, block, model.activeLabel),
-            h.div
-              .class("ev-chart-readout")
-              .attr("style", "font-variant-numeric: tabular-nums")
-              .attr("aria-live", "polite")
-              .children(readoutText)
-          ),
-        block.source !== undefined &&
-          h.div.class("ev-chart-source").children(`Source: ${block.source}`),
-        h.details
-          .class("ev-fold")
-          .children(
-            h.summary("Data table"),
-            h.div
-              .class("ev-table-wrap")
-              .children(
-                h.table
-                  .class("ev-table")
-                  .children(
-                    h.thead.children(
-                      h.tr.children(
-                        h.th("Category"),
-                        ...block.series.map((s) =>
-                          h.th.class("ev-num").children(s.name)
-                        )
-                      )
-                    ),
-                    h.tbody.children(
-                      ...block.categories.map((cat, idx) =>
-                        h.tr.children(
-                          h.td(cat),
-                          ...block.series.map((s) =>
-                            h.td
-                              .class("ev-num")
-                              .children(
-                                formatNumber(s.values[idx] ?? 0, block.unit)
-                              )
-                          )
-                        )
-                      )
-                    )
-                  )
-              )
-          )
+        ...chartBody
       )
   }
 })

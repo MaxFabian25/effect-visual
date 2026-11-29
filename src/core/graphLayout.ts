@@ -222,6 +222,16 @@ const routeEdge = (
   const dy = round1(Math.max(24, Math.abs(y2 - y1) * 0.45))
   const cy1 = round1(y1 + dy)
   const cy2 = round1(y2 - dy)
+  if (dst.rank - src.rank > 1) {
+    const swingX =
+      x1 >= x2
+        ? round1(Math.max(src.x + src.width, dst.x + dst.width) + 46)
+        : round1(Math.min(src.x, dst.x) - 46)
+    const d = `M ${x1} ${y1} C ${swingX} ${cy1}, ${swingX} ${cy2}, ${x2} ${y2}`
+    const lx = round1(cubicPoint(0.5, x1, swingX, swingX, x2))
+    const ly = round1(cubicPoint(0.5, y1, cy1, cy2, y2))
+    return { edge, from: edge.from, to: edge.to, d, lx, ly, isBackEdge }
+  }
   const d = `M ${x1} ${y1} C ${x1} ${cy1}, ${x2} ${cy2}, ${x2} ${y2}`
   const lx = round1(cubicPoint(0.5, x1, x1, x2, x2))
   const ly = round1(cubicPoint(0.5, y1, cy1, cy2, y2))

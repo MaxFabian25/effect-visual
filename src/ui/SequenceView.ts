@@ -92,9 +92,9 @@ export const SequenceView = SequenceDef.make({
     const activeStep = steps[activeIdx]
 
     const actorCount = Math.max(1, block.actors.length)
-    const padX = 36
-    const colW = Math.max(150, Math.floor(660 / actorCount))
-    const width = Math.max(540, padX * 2 + colW * actorCount)
+    const padX = 24
+    const colW = Math.max(140, Math.floor(570 / actorCount))
+    const width = Math.max(520, padX * 2 + colW * actorCount)
     const actorY = 16
     const actorH = 46
     const actorBoxW = Math.min(136, colW - 18)

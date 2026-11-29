@@ -268,36 +268,7 @@ export const GraphView = GraphDef.make({
                     ...(pe.edge.style === "dashed" || pe.isBackEdge
                       ? { "stroke-dasharray": "5 4" }
                       : {})
-                  }),
-                  pe.edge.label !== undefined &&
-                    h.g.children(
-                      h.rect.attrs({
-                        x: String(pe.lx - estimatePillWidth(pe.edge.label) / 2),
-                        y: String(pe.ly - 10),
-                        width: String(estimatePillWidth(pe.edge.label)),
-                        height: "20",
-                        rx: "5",
-                        fill: highlighted
-                          ? "var(--ev-accent-tint)"
-                          : "var(--ev-code-bg)",
-                        stroke: highlighted
-                          ? "var(--ev-accent)"
-                          : "var(--ev-hairline)",
-                        "stroke-width": "1"
-                      }),
-                      h.svgText
-                        .attrs({
-                          x: String(pe.lx),
-                          y: String(pe.ly + 4),
-                          "text-anchor": "middle",
-                          "font-size": "12",
-                          "font-weight": highlighted ? "600" : "500",
-                          fill: highlighted
-                            ? "var(--ev-accent-text)"
-                            : "var(--ev-fg)"
-                        })
-                        .children(pe.edge.label)
-                    )
+                  })
                 )
               })
             ),
@@ -355,6 +326,56 @@ export const GraphView = GraphDef.make({
                         })
                         .children(pn.node.sub)
                   )
+              })
+            ),
+            h.g.children(
+              ...layout.edges.map((pe) => {
+                if (pe.edge.label === undefined) return false as const
+                const srcNode = nodeMap.get(pe.from)
+                const dstNode = nodeMap.get(pe.to)
+                const dimmed =
+                  (srcNode !== undefined && isNodeDimmed(srcNode)) ||
+                  (dstNode !== undefined && isNodeDimmed(dstNode))
+                const highlighted =
+                  selectedNode !== undefined &&
+                  blast !== undefined &&
+                  !dimmed &&
+                  (pe.from === selectedNode.id ||
+                    pe.to === selectedNode.id ||
+                    (blast.upstream.has(pe.from) &&
+                      (blast.upstream.has(pe.to) ||
+                        pe.to === selectedNode.id)) ||
+                    ((blast.downstream.has(pe.from) ||
+                      pe.from === selectedNode.id) &&
+                      blast.downstream.has(pe.to)))
+                return h.g.attrs(dimmed ? { opacity: "0.25" } : {}).children(
+                  h.rect.attrs({
+                    x: String(pe.lx - estimatePillWidth(pe.edge.label) / 2),
+                    y: String(pe.ly - 10),
+                    width: String(estimatePillWidth(pe.edge.label)),
+                    height: "20",
+                    rx: "5",
+                    fill: highlighted
+                      ? "var(--ev-accent-tint)"
+                      : "var(--ev-code-bg)",
+                    stroke: highlighted
+                      ? "var(--ev-accent)"
+                      : "var(--ev-hairline)",
+                    "stroke-width": "1"
+                  }),
+                  h.svgText
+                    .attrs({
+                      x: String(pe.lx),
+                      y: String(pe.ly + 4),
+                      "text-anchor": "middle",
+                      "font-size": "12",
+                      "font-weight": highlighted ? "600" : "500",
+                      fill: highlighted
+                        ? "var(--ev-accent-text)"
+                        : "var(--ev-fg)"
+                    })
+                    .children(pe.edge.label)
+                )
               })
             )
           )
