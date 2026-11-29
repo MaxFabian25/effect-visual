@@ -376,9 +376,11 @@ export const computeGraphLayout = (
     const src = positionedById.get(edge.from)
     const dst = positionedById.get(edge.to)
     if (src === undefined || dst === undefined) continue
-    positionedEdges.push(
-      routeEdge(edge, src, dst, orientation, backEdges.has(i))
-    )
+    const routed = routeEdge(edge, src, dst, orientation, backEdges.has(i))
+    const labelHalfW =
+      edge.label !== undefined ? Math.max(24, edge.label.length * 3.8 + 10) : 12
+    layoutWidth = Math.max(layoutWidth, routed.lx + labelHalfW + PAD)
+    positionedEdges.push(routed)
   }
 
   return {
