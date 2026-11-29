@@ -25,7 +25,7 @@ const getCachedParsedDiff = (
 ): ReturnType<typeof parseDiff> => {
   const commentKey =
     file.comments !== undefined ? JSON.stringify(file.comments) : ""
-  const cacheKey = `${file.filename}\u0000${hideImports ? "1" : "0"}${hideWhitespace ? "1" : "0"}\u0000${String(file.patch.length)}\u0000${file.patch.slice(0, 64)}\u0000${commentKey}`
+  const cacheKey = `${file.filename}\u0000${hideImports ? "1" : "0"}${hideWhitespace ? "1" : "0"}\u0000${file.patch}\u0000${commentKey}`
   const hit = parsedDiffCache.get(cacheKey)
   if (hit !== undefined) return hit
   if (parsedDiffCache.size > 256) parsedDiffCache.clear()

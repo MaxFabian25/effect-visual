@@ -417,7 +417,7 @@ const extractFileImports = (
   if (/\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs)$/.test(lower)) {
     const joined = codeLines.join("\n")
     const reFrom =
-      /(?:import|export)\s+(?:type\s+)?[\s\S]*?\bfrom\s+['"]([^'"]+)['"]/g
+      /(?:import|export)\s+(?:type\s+)?[^'"=;(){}]*?(?:\{[^{}]*\}\s*)?\bfrom\s+['"]([^'"]+)['"]/g
     const reBare = /\bimport\s+['"]([^'"]+)['"]/g
     const reDyn = /\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g
     const reClosingFrom = /^\s*\}\s*from\s+['"]([^'"]+)['"]/gm

@@ -58,5 +58,7 @@ describe("evalExpr", () => {
     expect(Number.isNaN(evalExpr("", {}))).toBe(true)
     const deep = `${"(".repeat(200)}1${")".repeat(200)}`
     expect(Number.isNaN(evalExpr(deep, {}))).toBe(true)
+    const deepUnary = `${"-".repeat(200)}1`
+    expect(Number.isNaN(evalExpr(deepUnary, {}))).toBe(true)
   })
 })

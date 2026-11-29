@@ -436,4 +436,50 @@ describe("Interactive MVU components", () => {
         .toHaveAttribute("aria-pressed", "true")
     }).pipe(Effect.scoped, Effect.runSync)
   })
+
+  test("PrWorkbenchView diff cache distinguishes same-length patches differing past char 64", async () => {
+    const pad = " ".repeat(70)
+    const patch1 = `@@ -1,2 +1,2 @@\n ${pad}\n-  "version": "1.2.3"\n+  "version": "1.2.4"`
+    const patch2 = `@@ -1,2 +1,2 @@\n ${pad}\n-  "version": "1.2.3"\n+  "version": "1.2.9"`
+    expect(patch1.length).toBe(patch2.length)
+    expect(patch1.slice(0, 64)).toBe(patch2.slice(0, 64))
+
+    const stackedDoc: VisualDocument = {
+      title: "Stacked PRs",
+      blocks: [
+        PrWorkbenchBlockSchema.make({
+          title: "PR One",
+          files: [
+            {
+              filename: "package.json",
+              category: "core",
+              status: "modified",
+              additions: 1,
+              deletions: 1,
+              patch: patch1
+            }
+          ]
+        }),
+        PrWorkbenchBlockSchema.make({
+          title: "PR Two",
+          files: [
+            {
+              filename: "package.json",
+              category: "core",
+              status: "modified",
+              additions: 1,
+              deletions: 1,
+              patch: patch2
+            }
+          ]
+        })
+      ]
+    }
+
+    const rendered = await Effect.runPromise(
+      HtmlServer.renderToHtml(VisualApp, { doc: stackedDoc })
+    )
+    expect(rendered.html).toContain("1.2.4")
+    expect(rendered.html).toContain("1.2.9")
+  })
 })

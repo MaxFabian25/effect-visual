@@ -137,6 +137,30 @@ describe("prExtractor", () => {
     ])
   })
 
+  test("extractFileGraph ignores comments after exports and stays linear on 20,000-line files", () => {
+    const commentGraph = extractFileGraph([
+      {
+        filename: "src/a.ts",
+        patch: "@@ -1 +1,2 @@\n+export const a = 1\n+// copied from './b.js'"
+      },
+      { filename: "src/b.ts", patch: "@@ -1 +1 @@\n+export const b = 2" }
+    ])
+    expect(commentGraph.edges).toEqual([])
+
+    const bigLines = ["@@ -0,0 +1,20000 @@"]
+    for (let i = 0; i < 20_000; i += 1) {
+      bigLines.push(`+export const k_${String(i)} = ${String(i)}`)
+    }
+    const t0 = performance.now()
+    const bigGraph = extractFileGraph([
+      { filename: "src/gen.ts", patch: bigLines.join("\n") },
+      { filename: "src/other.ts", patch: "@@ -1 +1 @@\n+export const y = 1" }
+    ])
+    const elapsedMs = performance.now() - t0
+    expect(bigGraph.edges).toEqual([])
+    expect(elapsedMs).toBeLessThan(500)
+  })
+
   test("classifyFile categorizes core, tests, and mechanical files", () => {
     expect(classifyFile("src/core/expr.ts")).toBe("core")
     expect(classifyFile("tests/expr.test.ts")).toBe("tests")

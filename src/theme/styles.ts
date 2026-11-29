@@ -235,8 +235,8 @@ export const generateVisualStylesheet = (): string => {
 
 [data-color-scheme="light"] { color-scheme: light; }
 [data-color-scheme="dark"] { color-scheme: dark; }
-body[data-mode="standalone"]:has([data-color-scheme="light"]) { color-scheme: light; }
-body[data-mode="standalone"]:has([data-color-scheme="dark"]) { color-scheme: dark; }
+:root:has([data-color-scheme="light"]) { color-scheme: light; }
+:root:has([data-color-scheme="dark"]) { color-scheme: dark; }
 
 ${STYLES.map(renderPresetTokens).join("\n\n")}
 
@@ -409,8 +409,6 @@ body[data-mode="standalone"] .ev-root {
   overflow-x: auto;
   position: relative;
 }
-.ev-canvas-pan { cursor: grab; touch-action: none; }
-.ev-canvas-pan[data-panning="true"] { cursor: grabbing; }
 .ev-canvas svg { display: block; max-width: none; margin-inline: auto; }
 
 .ev-inspector {

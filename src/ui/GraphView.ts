@@ -21,8 +21,6 @@ const GraphModelSchema = Schema.Struct({
   activeGroup: Schema.String,
   selectedNodeId: Schema.String,
   zoom: Schema.Finite,
-  panX: Schema.Finite,
-  panY: Schema.Finite,
   orientationOverride: OrientationOverrideSchema
 })
 
@@ -80,8 +78,6 @@ export const GraphView = GraphDef.make({
     activeGroup: "",
     selectedNodeId: "",
     zoom: 1,
-    panX: 0,
-    panY: 0,
     orientationOverride: "auto"
   }),
   update: {
@@ -92,7 +88,7 @@ export const GraphView = GraphDef.make({
       }),
     ZoomIn: ($) => $.evolve({ zoom: clampZoom($.model.zoom + 0.2) }),
     ZoomOut: ($) => $.evolve({ zoom: clampZoom($.model.zoom - 0.2) }),
-    ZoomFit: ($) => $.evolve({ zoom: 1, panX: 0, panY: 0 }),
+    ZoomFit: ($) => $.evolve({ zoom: 1 }),
     CycleOrientation: ($) =>
       $.evolve({
         orientationOverride: nextOrientation($.model.orientationOverride)
@@ -102,8 +98,6 @@ export const GraphView = GraphDef.make({
         activeGroup: "",
         selectedNodeId: "",
         zoom: 1,
-        panX: 0,
-        panY: 0,
         orientationOverride: "auto"
       })
   },
@@ -216,8 +210,6 @@ export const GraphView = GraphDef.make({
               model.activeGroup === "" &&
                 model.selectedNodeId === "" &&
                 model.zoom === 1 &&
-                model.panX === 0 &&
-                model.panY === 0 &&
                 model.orientationOverride === "auto"
             )
             .on("click", GraphMessage.Reset())

@@ -355,17 +355,26 @@ class ExprParser {
   }
 
   private parseUnary(): number {
-    if (this.matchOp("+")) {
-      return +this.parseUnary()
+    this.depth += 1
+    if (this.depth > MAX_PARSE_DEPTH) {
+      this.depth -= 1
+      return this.fail()
     }
-    if (this.matchOp("-")) {
-      return -this.parseUnary()
+    try {
+      if (this.matchOp("+")) {
+        return +this.parseUnary()
+      }
+      if (this.matchOp("-")) {
+        return -this.parseUnary()
+      }
+      if (this.matchOp("!")) {
+        const val = this.parseUnary()
+        return Number.isNaN(val) ? Number.NaN : val === 0 ? 1 : 0
+      }
+      return this.parsePower()
+    } finally {
+      this.depth -= 1
     }
-    if (this.matchOp("!")) {
-      const val = this.parseUnary()
-      return Number.isNaN(val) ? Number.NaN : val === 0 ? 1 : 0
-    }
-    return this.parsePower()
   }
 
   private parsePower(): number {
