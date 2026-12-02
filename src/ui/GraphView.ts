@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import { computeBlastRadius, computeGraphLayout } from "../core/graphLayout.js"
@@ -162,14 +162,17 @@ export const GraphView = GraphDef.make({
             h.button
               .class("ev-chip")
               .attr("type", "button")
-              .attr("aria-pressed", String(model.activeGroup === ""))
+              .attr("aria-pressed", model.activeGroup === "" ? "true" : "false")
               .on("click", GraphMessage.SelectGroup({ group: "" }))
               .children("All"),
           ...groups.map((g) =>
             h.button
               .class("ev-chip")
               .attr("type", "button")
-              .attr("aria-pressed", String(model.activeGroup === g.id))
+              .attr(
+                "aria-pressed",
+                model.activeGroup === g.id ? "true" : "false"
+              )
               .on("click", GraphMessage.SelectGroup({ group: g.id }))
               .children(g.label)
           )
@@ -384,7 +387,10 @@ export const GraphView = GraphDef.make({
               h.button
                 .class("ev-chip")
                 .attr("type", "button")
-                .attr("aria-pressed", String(model.selectedNodeId === node.id))
+                .attr(
+                  "aria-pressed",
+                  model.selectedNodeId === node.id ? "true" : "false"
+                )
                 .on("click", GraphMessage.SelectNode({ nodeId: node.id }))
                 .children(node.label)
             )

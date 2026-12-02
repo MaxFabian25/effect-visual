@@ -4,7 +4,7 @@ Repository: `MaxFabian25/effect-visual`.
 
 ## Stack & Conventions
 
-- **Bun 1.4.5**, **Effect 4.1.6**, **TypeScript 7** (`strict`, `exactOptionalPropertyTypes`), **`@effect/ui`**, **`effect-ui-extra`**, **`effect-config`**. Read `node_modules/effect/AGENTS.md` and `node_modules/@effect/ui/AGENTS.md` before writing Effect or Effect UI code.
+- **Bun 1.4.5**, **Effect 4.2.0**, **TypeScript 7** (`strict`, `exactOptionalPropertyTypes`), **`effect/ui`**, **`effect-ui-extra`**, **`effect-config`**. Read `node_modules/effect/AGENTS.md` before writing Effect or Effect UI code.
 - **Formatting**: `oxfmt` (no semicolons, no trailing commas).
 - **Imports**: Always use `.js` extensions for relative imports and top-level `import type` for type-only imports.
 - **Schema decoding**: Always pass `{ onExcessProperty: "error" }` to `Schema.decodeUnknown*` (enforced by `effect-tsgo oxlint` and verified by `scripts/verify-faults.ts`).

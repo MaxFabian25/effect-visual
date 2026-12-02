@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import { fuzzyFilter } from "effect-ui-extra/widgets"
@@ -427,7 +427,10 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
               h.button
                 .class("ev-chip")
                 .attr("type", "button")
-                .attr("aria-pressed", String(model.category === cat.id))
+                .attr(
+                  "aria-pressed",
+                  model.category === cat.id ? "true" : "false"
+                )
                 .on(
                   "click",
                   PrWorkbenchMessage.SetCategory({ category: cat.id })
@@ -451,26 +454,29 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
               h.button
                 .class("ev-btn")
                 .attr("type", "button")
-                .attr("aria-pressed", String(model.view === "unified"))
+                .attr(
+                  "aria-pressed",
+                  model.view === "unified" ? "true" : "false"
+                )
                 .on("click", PrWorkbenchMessage.SetView({ view: "unified" }))
                 .children("Unified"),
               h.button
                 .class("ev-btn")
                 .attr("type", "button")
-                .attr("aria-pressed", String(model.view === "split"))
+                .attr("aria-pressed", model.view === "split" ? "true" : "false")
                 .on("click", PrWorkbenchMessage.SetView({ view: "split" }))
                 .children("Split")
             ),
             h.button
               .class("ev-chip")
               .attr("type", "button")
-              .attr("aria-pressed", String(model.hideImports))
+              .attr("aria-pressed", model.hideImports ? "true" : "false")
               .on("click", PrWorkbenchMessage.ToggleHideImports())
               .children("Hide imports"),
             h.button
               .class("ev-chip")
               .attr("type", "button")
-              .attr("aria-pressed", String(model.hideWhitespace))
+              .attr("aria-pressed", model.hideWhitespace ? "true" : "false")
               .on("click", PrWorkbenchMessage.ToggleHideWhitespace())
               .children("Hide whitespace"),
             h.span
@@ -503,7 +509,7 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
                     .class("ev-card-toggle")
                     .attrs({
                       type: "button",
-                      "aria-expanded": String(isOpen)
+                      "aria-expanded": isOpen ? "true" : "false"
                     })
                     .on(
                       "click",

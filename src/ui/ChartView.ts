@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { ChartBlockSchema } from "../schema/blocks.js"
 import type { ChartBlock } from "../schema/blocks.js"
@@ -233,7 +233,7 @@ const renderChartSvg = (
               tabindex: "0",
               style: "cursor: pointer"
             })
-            .on("mouseenter", ChartMessage.SelectPoint({ label: p.label }))
+            .on("pointerenter", ChartMessage.SelectPoint({ label: p.label }))
             .on("focus", ChartMessage.SelectPoint({ label: p.label }))
             .on("click", ChartMessage.SelectPoint({ label: p.label }))
         }),
@@ -311,7 +311,7 @@ const renderChartSvg = (
           const isActive = activeLabel === cat
           return h.g
             .attrs({ tabindex: "0", style: "cursor: pointer" })
-            .on("mouseenter", ChartMessage.SelectPoint({ label: cat }))
+            .on("pointerenter", ChartMessage.SelectPoint({ label: cat }))
             .on("focus", ChartMessage.SelectPoint({ label: cat }))
             .on("click", ChartMessage.SelectPoint({ label: cat }))
             .children(
@@ -437,7 +437,7 @@ const renderChartSvg = (
 
           return h.g
             .attrs({ tabindex: "0", style: "cursor: pointer" })
-            .on("mouseenter", ChartMessage.SelectPoint({ label: step.cat }))
+            .on("pointerenter", ChartMessage.SelectPoint({ label: step.cat }))
             .on("focus", ChartMessage.SelectPoint({ label: step.cat }))
             .on("click", ChartMessage.SelectPoint({ label: step.cat }))
             .children(
@@ -565,7 +565,7 @@ const renderChartSvg = (
           const total = posAcc + negAcc
           return h.g
             .attrs({ tabindex: "0", style: "cursor: pointer" })
-            .on("mouseenter", ChartMessage.SelectPoint({ label: cat }))
+            .on("pointerenter", ChartMessage.SelectPoint({ label: cat }))
             .on("focus", ChartMessage.SelectPoint({ label: cat }))
             .on("click", ChartMessage.SelectPoint({ label: cat }))
             .children(
@@ -690,7 +690,7 @@ const renderChartSvg = (
                   tabindex: "0",
                   style: "cursor: pointer"
                 })
-                .on("mouseenter", ChartMessage.SelectPoint({ label: p.cat }))
+                .on("pointerenter", ChartMessage.SelectPoint({ label: p.cat }))
                 .on("focus", ChartMessage.SelectPoint({ label: p.cat }))
                 .on("click", ChartMessage.SelectPoint({ label: p.cat }))
             })
@@ -754,7 +754,7 @@ const renderChartSvg = (
         const isActive = activeLabel === cat
         return h.g
           .attrs({ tabindex: "0", style: "cursor: pointer" })
-          .on("mouseenter", ChartMessage.SelectPoint({ label: cat }))
+          .on("pointerenter", ChartMessage.SelectPoint({ label: cat }))
           .on("focus", ChartMessage.SelectPoint({ label: cat }))
           .on("click", ChartMessage.SelectPoint({ label: cat }))
           .children(

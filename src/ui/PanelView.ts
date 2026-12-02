@@ -1,4 +1,4 @@
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { tokenizeCode } from "../core/syntax.js"
 import type { PanelBlock } from "../schema/blocks.js"
 import { renderBadges, renderCallout } from "./helpers.js"

@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { StepperBlockSchema } from "../schema/blocks.js"
 import { renderCallout } from "./helpers.js"
@@ -98,7 +98,7 @@ export const StepperView = StepperDef.make({
                   type: "button",
                   role: "tab",
                   id: h.id("stepper-tab", idx),
-                  "aria-selected": String(isSelected),
+                  "aria-selected": isSelected ? "true" : "false",
                   "aria-controls": panelId,
                   tabindex: isSelected ? "0" : "-1"
                 })
