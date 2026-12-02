@@ -1,12 +1,12 @@
 # effect-visual
 
-Effect 4 + `@effect/ui` visual comprehension engine and interactive PR workbench compiler that emits self-contained, WCAG-audited HTML5 visuals with zero external runtime dependencies.
+Effect 4 + `effect/ui` visual comprehension engine and interactive PR workbench compiler that emits self-contained, WCAG-audited HTML5 visuals with zero external runtime dependencies.
 
 ## Stack
 
 - **Runtime & bundler**: Bun 1.4.5
-- **Core**: Effect 4 (`effect@4.1.6`)
-- **UI & theme**: `@effect/ui`, `@effect/ui-kit`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega`, `maia`, and spring motion)
+- **Core**: Effect 4 (`effect@4.2.0`)
+- **UI & theme**: `effect/ui`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega`, `maia`, and spring motion)
 - **Tooling**: TypeScript 7 (`strict`, `exactOptionalPropertyTypes`), `effect-config`, `effect-tsgo` (`tsc` + `oxlint --type-aware`), `oxfmt`, `effect-doctor`
 
 ## CLI

@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
@@ -195,7 +195,7 @@ export const PlaygroundView = PlaygroundDef.make({
                 .attr("type", "button")
                 .attr(
                   "aria-pressed",
-                  String(model.activePreset === preset.label)
+                  model.activePreset === preset.label ? "true" : "false"
                 )
                 .on("click", PlaygroundMessage.ApplyPreset({ index: idx }))
                 .children(preset.label)
@@ -261,7 +261,7 @@ export const PlaygroundView = PlaygroundDef.make({
                     .attrs({
                       type: "button",
                       "aria-labelledby": domId,
-                      "aria-pressed": String(boolVal)
+                      "aria-pressed": boolVal ? "true" : "false"
                     })
                     .on(
                       "click",

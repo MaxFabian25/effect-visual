@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { CompareBlockSchema } from "../schema/blocks.js"
 import type { CompareRow } from "../schema/blocks.js"
@@ -79,13 +79,16 @@ export const CompareView = CompareDef.make({
           h.button
             .class("ev-btn")
             .attr("type", "button")
-            .attr("aria-pressed", String(model.mode === "side-by-side"))
+            .attr(
+              "aria-pressed",
+              model.mode === "side-by-side" ? "true" : "false"
+            )
             .on("click", CompareMessage.SetMode({ mode: "side-by-side" }))
             .children("Side-by-side"),
           h.button
             .class("ev-btn")
             .attr("type", "button")
-            .attr("aria-pressed", String(model.mode === "overlay"))
+            .attr("aria-pressed", model.mode === "overlay" ? "true" : "false")
             .on("click", CompareMessage.SetMode({ mode: "overlay" }))
             .children("Overlay")
         ),
@@ -94,13 +97,19 @@ export const CompareView = CompareDef.make({
             h.button
               .class("ev-btn")
               .attr("type", "button")
-              .attr("aria-pressed", String(model.overlaySide === "before"))
+              .attr(
+                "aria-pressed",
+                model.overlaySide === "before" ? "true" : "false"
+              )
               .on("click", CompareMessage.SetOverlaySide({ side: "before" }))
               .children(beforeLabel),
             h.button
               .class("ev-btn")
               .attr("type", "button")
-              .attr("aria-pressed", String(model.overlaySide === "after"))
+              .attr(
+                "aria-pressed",
+                model.overlaySide === "after" ? "true" : "false"
+              )
               .on("click", CompareMessage.SetOverlaySide({ side: "after" }))
               .children(afterLabel)
           )

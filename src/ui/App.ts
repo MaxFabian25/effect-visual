@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import { VisualDocumentSchema } from "../schema/index.js"
@@ -112,7 +112,10 @@ export const VisualApp = VisualAppDef.make({
                 h.button
                   .class("ev-btn")
                   .attr("type", "button")
-                  .attr("aria-pressed", String(model.colorScheme === scheme.id))
+                  .attr(
+                    "aria-pressed",
+                    model.colorScheme === scheme.id ? "true" : "false"
+                  )
                   .on(
                     "click",
                     VisualAppMessage.SetColorScheme({ colorScheme: scheme.id })
@@ -125,7 +128,10 @@ export const VisualApp = VisualAppDef.make({
                 h.button
                   .class("ev-btn")
                   .attr("type", "button")
-                  .attr("aria-pressed", String(model.style === preset.id))
+                  .attr(
+                    "aria-pressed",
+                    model.style === preset.id ? "true" : "false"
+                  )
                   .on("click", VisualAppMessage.SetStyle({ style: preset.id }))
                   .children(preset.label)
               )

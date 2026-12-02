@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { FsmBlockSchema } from "../schema/blocks.js"
 import type { FsmState, FsmTransition } from "../schema/blocks.js"

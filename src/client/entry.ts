@@ -1,4 +1,4 @@
-import * as BrowserHost from "@effect/ui/html/BrowserHost"
+import * as BrowserHost from "effect/ui/html/BrowserHost"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { decodeVisualDocumentSync } from "../schema/index.js"

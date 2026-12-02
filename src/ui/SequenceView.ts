@@ -1,5 +1,5 @@
-import * as Html from "@effect/ui/html/Html"
-import * as UiSchema from "@effect/ui/UiSchema"
+import * as Html from "effect/ui/html/Html"
+import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { SequenceBlockSchema } from "../schema/blocks.js"
 import type { SequenceStep } from "../schema/blocks.js"
@@ -144,7 +144,7 @@ export const SequenceView = SequenceDef.make({
           h.button
             .class("ev-btn")
             .attr("type", "button")
-            .attr("aria-pressed", String(model.showAll))
+            .attr("aria-pressed", model.showAll ? "true" : "false")
             .on("click", SequenceMessage.ToggleAll())
             .children(model.showAll ? "Scrub mode" : "Show all"),
           h.button

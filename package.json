@@ -1,7 +1,7 @@
 {
   "name": "effect-visual",
   "version": "0.1.0",
-  "description": "Effect 4 + @effect/ui visual comprehension engine and interactive PR workbench compiler producing self-contained WCAG-audited HTML visuals.",
+  "description": "Effect 4 + effect/ui visual comprehension engine and interactive PR workbench compiler producing self-contained WCAG-audited HTML visuals.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -32,17 +32,15 @@
     "verify": "bun run check && bun run format:check && bun test && bun run doctor && bun run verify:faults"
   },
   "dependencies": {
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@d795fa2",
-    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@d795fa2",
-    "effect": "4.1.7",
-    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#dc7b4c17900cdfbddbe26f3b9017419098ae37ab",
+    "effect": "4.2.0",
+    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#d568207816ec2c179edb459c07627f1ca26268cf",
     "happy-dom": "21.0.4"
   },
   "devDependencies": {
     "@effect/tsgo": "0.74.1",
     "@oxlint/plugins": "1.95.0",
     "@types/bun": "1.4.5",
-    "effect-config": "github:MaxFabian25/effect-config#57fb96738dd4f69e1af16ba50b52413ab3dea926",
+    "effect-config": "github:MaxFabian25/effect-config#bf2df01ddf43399bbd7b1315ff6425e6f3b276b9",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
