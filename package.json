@@ -33,15 +33,15 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#d568207816ec2c179edb459c07627f1ca26268cf",
+    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#3aaa06fa9f4bd3f60de1df46015f725353fc87e5",
     "happy-dom": "21.0.4"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.74.1",
-    "@oxlint/plugins": "1.95.0",
+    "@effect/tsgo": "0.74.3",
+    "@oxlint/plugins": "1.96.0",
     "@types/bun": "1.4.5",
-    "effect-config": "github:MaxFabian25/effect-config#bf2df01ddf43399bbd7b1315ff6425e6f3b276b9",
-    "oxlint": "1.95.0",
+    "effect-config": "github:MaxFabian25/effect-config#bf709959e5a4b01860837d3c9d53d8739780ae05",
+    "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   }
