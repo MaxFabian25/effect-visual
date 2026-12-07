@@ -1,5 +1,5 @@
 import { springLinearEasing } from "effect-ui-extra/motion"
-import { VISUAL_PRESETS } from "effect-ui-extra/registry"
+import { VISUAL_PRESETS } from "effect-ui-extra/presets"
 import { auditThemeContrast, themeContrastPairs } from "effect-ui-extra/theme"
 import type { ContrastFailure } from "effect-ui-extra/theme"
 import type { ThemeStyle } from "../schema/common.js"
