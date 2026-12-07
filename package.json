@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#3aaa06fa9f4bd3f60de1df46015f725353fc87e5",
+    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#043783c1c6965881c277f166504219459e017751",
     "happy-dom": "21.0.4"
   },
   "devDependencies": {
