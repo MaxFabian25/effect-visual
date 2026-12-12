@@ -1,6 +1,8 @@
 # AGENTS.md — effect-visual
 
 - Read `node_modules/effect/AGENTS.md` before writing Effect or Effect UI code.
+- End relative imports in `.js`, including `import type`.
+- Keep `src/core` pure. Pass data in from `src/compiler` or `src/ui`.
 - **Errors**: use typed `Schema.TaggedError` classes from `src/errors.ts`.
 
 ## Verification

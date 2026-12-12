@@ -7,7 +7,6 @@ const CORE = path.join(ROOT, "src", "core")
 const PURE_DIRS = [CORE, path.join(ROOT, "src", "schema")]
 const FIX =
   "src/core holds pure engines that run in the browser bundle and in tests. Move file, process, network, DOM or rendering work to src/compiler or src/ui and pass the data in."
-// WHATWG encoding globals exist in every runtime and do no I/O.
 const ALLOWED_GLOBALS = /Cannot find name '(?:TextEncoder|TextDecoder)'/
 
 const isAllowedImport = (file: string, specifier: string): boolean => {
@@ -20,19 +19,20 @@ const isAllowedImport = (file: string, specifier: string): boolean => {
 }
 
 test("src/core imports only effect, src/core and src/schema", () => {
-  const transpiler = new Bun.Transpiler({ loader: "ts" })
-  const violations = fs
-    .readdirSync(CORE)
-    .filter((name) => name.endsWith(".ts"))
-    .flatMap((name) => {
-      const file = path.join(CORE, name)
-      return transpiler
-        .scanImports(fs.readFileSync(file, "utf8"))
-        .filter((entry) => !isAllowedImport(file, entry.path))
-        .map((entry) => `src/core/${name} imports ${entry.path}`)
+  const sources = new Bun.Glob("**/*.{ts,tsx,mts,cts}")
+  const violations: Array<string> = []
+  for (const name of sources.scanSync({ cwd: CORE, dot: true })) {
+    const file = path.join(CORE, name)
+    const transpiler = new Bun.Transpiler({
+      loader: name.endsWith(".tsx") ? "tsx" : "ts"
     })
-  if (violations.length > 0) throw new Error(`${FIX}\n${violations.join("\n")}`)
-  expect(violations).toEqual([])
+    for (const entry of transpiler.scanImports(fs.readFileSync(file, "utf8"))) {
+      if (!isAllowedImport(file, entry.path)) {
+        violations.push(`src/core/${name} imports ${entry.path}`)
+      }
+    }
+  }
+  expect(violations, FIX).toEqual([])
 })
 
 test("src/core uses no Bun, Node or DOM API", () => {
@@ -54,6 +54,5 @@ test("src/core uses no Bun, Node or DOM API", () => {
     throw new Error(`The src/core typecheck did not run:\n${output}`)
   }
   const violations = tsErrors.filter((line) => !ALLOWED_GLOBALS.test(line))
-  if (violations.length > 0) throw new Error(`${FIX}\n${violations.join("\n")}`)
-  expect(violations).toEqual([])
+  expect(violations, FIX).toEqual([])
 })
