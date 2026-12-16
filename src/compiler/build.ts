@@ -14,6 +14,35 @@ import {
 
 const T3_BYTE_WARN_THRESHOLD = 512_000
 
+const embedFont = (name: "geist" | "geist-mono", family: string) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const pkg = `@fontsource-variable/${name}`
+      const [font, license] = await Promise.all([
+        readFile(
+          new URL(
+            import.meta.resolve(`${pkg}/files/${name}-latin-wght-normal.woff2`)
+          ),
+          { signal }
+        ),
+        readFile(new URL(import.meta.resolve(`${pkg}/LICENSE`)), {
+          encoding: "utf8",
+          signal
+        })
+      ])
+      return `/* ${license} */
+@font-face {
+  font-family: '${family}';
+  font-weight: 100 900;
+  src: url(data:font/woff2;base64,${font.toString("base64")}) format('woff2');
+}`
+    },
+    catch: (error) =>
+      new CompileError({
+        message: `Failed to embed ${family}: ${error instanceof Error ? error.message : String(error)}`
+      })
+  })
+
 export interface CompileOptions {
   readonly style?: ThemeStyle
   readonly mode?: RenderMode
@@ -126,6 +155,11 @@ export const compileVisualDocument = (
     const style: ThemeStyle = options?.style ?? decoded.style ?? "nova"
     const mode: RenderMode = options?.mode ?? decoded.mode ?? "t3"
     const title: string = options?.title ?? decoded.title
+    if (decoded.context && title.trim().length === 0) {
+      return yield* new CompileError({
+        message: "Give the report a visible question in its title."
+      })
+    }
 
     const doc: VisualDocument = {
       ...decoded,
@@ -134,7 +168,11 @@ export const compileVisualDocument = (
       mode
     }
 
-    const css = generateVisualStylesheet()
+    const css = [
+      yield* embedFont("geist", "Geist"),
+      yield* embedFont("geist-mono", "Geist Mono"),
+      generateVisualStylesheet()
+    ].join("\n")
     const safeBundle = yield* bundleClientEntry()
     const safeJson = safeJsonForScript(doc)
 

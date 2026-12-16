@@ -167,6 +167,7 @@ export type PlaygroundToggleControl = typeof PlaygroundToggleControlSchema.Type
 export const PlaygroundSelectControlSchema = Schema.TaggedStruct("Select", {
   id: Schema.String,
   label: Schema.String,
+  display: Schema.optionalKey(Schema.Literal("radio")),
   options: Schema.Array(PlaygroundSelectOptionSchema),
   value: Schema.optional(Schema.Union([Schema.String, Schema.Finite]))
 })
@@ -225,6 +226,9 @@ export const PlaygroundBlockSchema = Schema.TaggedStruct("Playground", {
   controls: Schema.Array(PlaygroundControlSchema),
   presets: Schema.optional(Schema.Array(PlaygroundPresetSchema)),
   outputs: Schema.Array(PlaygroundOutputSchema),
+  feedback: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ when: Schema.String, text: Schema.String }))
+  ),
   chart: Schema.optional(PlaygroundLinkedChartSchema)
 })
 export type PlaygroundBlock = typeof PlaygroundBlockSchema.Type

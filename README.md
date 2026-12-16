@@ -1,13 +1,86 @@
 # effect-visual
 
-Effect 4 + `effect/ui` visual comprehension engine and interactive PR workbench compiler that emits self-contained, WCAG-audited HTML5 visuals with zero external runtime dependencies.
+Turn one JSON document into a visual explanation for T3 or a saved HTML file. The data, controls, runtime, Latin Geist and Geist Mono fonts, and their font licenses travel with the file. A separate workbench supports interactive code review.
 
 ## Stack
 
 - **Runtime & bundler**: Bun 1.4.5
-- **Core**: Effect 4 (`effect@4.2.0`)
+- **Core**: Effect 4
 - **UI & theme**: `effect/ui`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega`, `maia`, and spring motion)
-- **Tooling**: TypeScript 7 (`strict`, `exactOptionalPropertyTypes`), `effect-config`, `effect-tsgo` (`tsc` + `oxlint --type-aware`), `oxfmt`, `effect-doctor`
+- **Tooling**: TypeScript 7 (`strict`, `exactOptionalPropertyTypes`), `effect-config`, `effect-tsgo` (`tsc` + `oxlint --type-aware`), `bun fmt`, `effect-doctor`
+
+## Try a comparison
+
+Save this example as `example.json`. Both days together have enough hours. Which day falls short when you move only one hour?
+
+```json
+{
+  "title": "Can both days get four hours?",
+  "context": {
+    "source": "Fictional schedule",
+    "date": "16 December 2026",
+    "conclusion": "Yes. Move two hours from Tuesday to Monday.",
+    "limits": "The same person can work either day."
+  },
+  "blocks": [
+    {
+      "_tag": "Playground",
+      "title": "Try a different split",
+      "controls": [
+        {
+          "_tag": "Select",
+          "id": "move",
+          "label": "Tuesday to Monday",
+          "display": "radio",
+          "options": [
+            { "label": "0 h", "value": 0 },
+            { "label": "1 h", "value": 1 },
+            { "label": "2 h", "value": 2 }
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "id": "gap",
+          "label": "Monday needs",
+          "expr": "2 - move",
+          "unit": "h"
+        }
+      ],
+      "feedback": [
+        { "when": "gap == 2", "text": "Tuesday has two hours to spare." },
+        { "when": "gap == 1", "text": "Monday still falls one hour short." },
+        { "when": "gap == 0", "text": "Both days have four hours." }
+      ],
+      "chart": {
+        "chartType": "hbar",
+        "ariaLabel": "Hours per day before and after the move",
+        "unit": "h",
+        "categories": ["Mon", "Tue"],
+        "series": [
+          { "name": "Original", "values": [2, 6] },
+          { "name": "Trial", "values": ["2 + move", "6 - move"] }
+        ],
+        "referenceLine": { "label": "Daily minimum", "value": 4 }
+      }
+    }
+  ]
+}
+```
+
+```bash
+bun install --frozen-lockfile
+bun src/cli/index.ts compile --input example.json --mode t3 --output inline.html --check
+bun src/cli/index.ts compile --input example.json --mode standalone --output report.html --check
+bun src/cli/index.ts check --browser inline.html report.html
+```
+
+- **Reading order.** Use the title for the question. Optional `context` requires all four nonblank fields above and a visible title. The inline view leads with the finding on a transparent surface. A saved page gives the question more space and adds appearance settings at the end. Dates, sources and claims come from the author.
+- **Choices.** A `Select` defaults to a dropdown. Use `display: "radio"` for a few visible alternatives. Each matching `feedback` condition contributes text in order. Conditions and chart values can use controls and named outputs. Reset restores the initial inputs.
+- **Comparison.** A horizontal bar chart puts two series side by side on one scale. Select a row to compare it with the reference. Other plots have a keyboard inspection menu. Open **Data table** for the underlying values. For a short series, absent entries read “No value”. If a linked calculation fails, fix the expression before sharing.
+- **Verification.** `--check` runs static checks. `check --browser` also needs `agent-browser` with a working browser. It inspects the initial render at 390 and 728 CSS pixels in light and dark mode. It checks page overflow, text size, contrast, and chart evidence inside nested scroll or clip regions. A dense chart can fail even when the page fits. Try fewer categories or horizontal bars with shorter labels.
+
+Open both files and try 1 h, 2 h and Reset. Check that the fixed column, daily minimum and units stay visible. A passing audit covers the sampled geometry and selected structural checks. Authors still need to check changed states, the meaning of the evidence, and accessibility with their readers.
 
 ## CLI
 

@@ -1,3 +1,6 @@
+import { Effect, Queue, Stream } from "effect"
+import { valueToRatio } from "effect-ui-extra/direct"
+import * as Mount from "effect/ui/Mount"
 import * as Html from "effect/ui/html/Html"
 import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
@@ -23,13 +26,42 @@ const ChartPropsSchema = Schema.Struct({
 })
 
 const ChartModelSchema = Schema.Struct({
-  activeLabel: Schema.String
+  width: Schema.Finite,
+  selected: Schema.Finite,
+  preview: Schema.Finite
 })
 
 const ChartMessage = UiSchema.TaggedEnum({
-  SelectPoint: { label: Schema.String },
-  ClearPoint: {}
+  Measured: { width: Schema.Finite },
+  SelectPoint: { index: Schema.Finite },
+  Preview: { index: Schema.Finite }
 })
+
+const maxWidth = 620
+
+const MeasurePlot = Mount.makeStream(
+  "MeasurePlot",
+  { args: {} },
+  (node: HTMLElement) =>
+    Stream.callback<typeof ChartMessage.Type>((queue) =>
+      Effect.gen(function* () {
+        const Observer = node.ownerDocument.defaultView?.ResizeObserver
+        if (Observer === undefined) return
+        const observer = new Observer(([entry]) => {
+          if (entry === undefined || entry.contentRect.width <= 0) return
+          const width = Math.max(
+            160,
+            Math.min(maxWidth, Math.floor(entry.contentRect.width))
+          )
+          Queue.offerUnsafe(queue, ChartMessage.Measured({ width }))
+        })
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => observer.disconnect())
+        )
+        observer.observe(node)
+      })
+    )
+)
 
 const ChartDef = Html.component({
   name: "ChartView",
@@ -84,74 +116,158 @@ const renderReferenceLineY = (
   const ref = block.referenceLine
   if (ref === undefined) return false as const
   const y = mapY(ref.value)
-  const label =
-    ref.label !== undefined
-      ? `${ref.label}: ${formatNumber(ref.value, block.unit)}`
-      : formatNumber(ref.value, block.unit)
-  return h.g.children(
-    h.line.attrs({
-      x1: String(plotLeft),
-      y1: String(y),
-      x2: String(plotRight),
-      y2: String(y),
-      stroke: "var(--ev-warn)",
-      "stroke-width": "1.5",
-      "stroke-dasharray": "5 4"
-    }),
-    h.svgText
-      .attrs({
-        x: String(plotRight - 4),
-        y: String(y - 6),
-        "text-anchor": "end",
-        "font-size": "12",
-        "font-weight": "500",
-        fill: "var(--ev-warn)"
-      })
-      .children(label)
-  )
+  return h.line.attrs({
+    x1: String(plotLeft),
+    y1: String(y),
+    x2: String(plotRight),
+    y2: String(y),
+    stroke: "var(--ev-fg)",
+    "stroke-width": "1.5",
+    "stroke-dasharray": "5 4"
+  })
 }
 
-const renderReferenceLineX = (
+const referenceLabel = (block: ChartBlock) => {
+  const ref = block.referenceLine
+  if (ref === undefined) return ""
+  const value = formatNumber(ref.value, block.unit)
+  return ref.label ? `${ref.label}: ${value}` : value
+}
+
+const reading = (value: number | undefined, unit?: string) =>
+  value === undefined ? "No value" : formatNumber(value, unit)
+
+const inspect = (block: ChartBlock, index: number) =>
+  `${block.categories[index] ?? String(index + 1)}: ${block.series
+    .map((s) => `${s.name} ${reading(s.values[index], block.unit)}`)
+    .join(" · ")}`
+
+const compareAt = (block: ChartBlock, index: number) => {
+  const ref = block.referenceLine
+  if (block.chartType !== "hbar" || !ref) return inspect(block, index)
+  const differences = block.series.map(({ name, values }) => {
+    const v = values[index]
+    if (v === undefined) return `${name} No value`
+    if (v === ref.value) return `${name} matches`
+    const difference = formatNumber(Math.abs(v - ref.value), block.unit)
+    const direction = v > ref.value ? "above" : "below"
+    return difference === formatNumber(0, block.unit)
+      ? `${name} ${direction}`
+      : `${name} ${difference} ${direction}`
+  })
+  return `${block.categories[index]} vs ${formatNumber(ref.value, block.unit)}: ${differences.join(" · ")}`
+}
+
+const renderHorizontalBars = (
   h: Html.H<typeof ChartMessage.Type>,
   block: ChartBlock,
-  mapX: (v: number) => number,
-  plotTop: number,
-  plotBottom: number
+  selected: number
 ) => {
   const ref = block.referenceLine
-  if (ref === undefined) return false as const
-  const x = mapX(ref.value)
-  const label =
-    ref.label !== undefined
-      ? `${ref.label}: ${formatNumber(ref.value, block.unit)}`
-      : formatNumber(ref.value, block.unit)
-  return h.g.children(
-    h.line.attrs({
-      x1: String(x),
-      y1: String(plotTop),
-      x2: String(x),
-      y2: String(plotBottom),
-      stroke: "var(--ev-warn)",
-      "stroke-width": "1.5",
-      "stroke-dasharray": "5 4"
-    }),
-    h.svgText
-      .attrs({
-        x: String(x + 6),
-        y: String(plotTop + 14),
-        "text-anchor": "start",
-        "font-size": "12",
-        "font-weight": "500",
-        fill: "var(--ev-warn)"
-      })
-      .children(label)
-  )
+  const values = block.series.flatMap((s) => s.values)
+  const { min, max } = niceBounds(ref ? [...values, ref.value] : values, true)
+  const percent = (v: number) => valueToRatio(v, min, max) * 100
+  const zero = percent(0)
+  const marker = ref && `${percent(ref.value)}%`
+  const paired = block.series.length === 2
+  const single = block.series.length === 1
+  return h.div
+    .class(
+      "ev-bars",
+      paired && "ev-paired",
+      single && ref !== undefined && "ev-differences"
+    )
+    .attrs({ role: "group", "aria-label": block.ariaLabel })
+    .children(
+      (single || paired) &&
+        h.div
+          .class("ev-bars-head")
+          .children(
+            ...block.series.map((s) => h.span.children(s.name)),
+            single &&
+              ref &&
+              h.span.children(`vs ${formatNumber(ref.value, block.unit)}`)
+          ),
+      ...block.categories.map((cat, index) =>
+        h.button
+          .class("ev-bar-row")
+          .attrs({
+            type: "button",
+            "data-category": cat,
+            "aria-label": inspect(block, index),
+            "aria-pressed": selected === index ? "true" : "false"
+          })
+          .on(
+            "click",
+            ChartMessage.SelectPoint({ index: index === selected ? -1 : index })
+          )
+          .children(
+            h.span.class("ev-category").children(cat),
+            ...block.series.flatMap((series, i) => {
+              const value = series.values[index]
+              const end = value === undefined ? zero : percent(value)
+              return [
+                !single &&
+                  !paired &&
+                  h.span.class("ev-series").children(series.name),
+                h.svg
+                  .attrs({ "aria-hidden": "true", width: "100%", height: "28" })
+                  .children(
+                    end !== zero &&
+                      h.rect.attrs({
+                        x: `${Math.min(zero, end)}%`,
+                        y: "8",
+                        height: "12",
+                        width: `${Math.abs(end - zero)}%`,
+                        fill: paired
+                          ? i === 0
+                            ? "var(--ev-fg-muted)"
+                            : seriesColor(0)
+                          : seriesColor(i)
+                      }),
+                    marker !== undefined &&
+                      h.line.class("ev-target-gap").attrs({
+                        x1: marker,
+                        x2: marker,
+                        y1: "8",
+                        y2: "20",
+                        stroke: "var(--ev-bg-standalone)",
+                        "stroke-width": "5"
+                      }),
+                    marker !== undefined &&
+                      h.line.class("ev-target").attrs({
+                        x1: marker,
+                        x2: marker,
+                        y1: "2",
+                        y2: "26",
+                        stroke: "var(--ev-fg)",
+                        "stroke-width": "2"
+                      })
+                  ),
+                h.span
+                  .class("ev-measure ev-mono")
+                  .children(reading(value, block.unit)),
+                single &&
+                  ref &&
+                  h.span
+                    .class("ev-measure ev-mono")
+                    .children(
+                      value === undefined
+                        ? "—"
+                        : formatSignedDelta(value - ref.value, block.unit)
+                    )
+              ]
+            })
+          )
+      )
+    )
 }
 
 const renderChartSvg = (
   h: Html.H<typeof ChartMessage.Type>,
   block: ChartBlock,
-  activeLabel: string
+  width: number,
+  activeIndex: number
 ) => {
   const categories = block.categories
   const series = block.series
@@ -160,7 +276,6 @@ const renderChartSvg = (
     block.referenceLine !== undefined ? [block.referenceLine.value] : []
 
   if (block.chartType === "sparkline") {
-    const width = 620
     const height = 128
     const padL = 24
     const padR = 96
@@ -220,7 +335,7 @@ const renderChartSvg = (
             "stroke-linejoin": "round"
           }),
         ...pts.map((p, idx) => {
-          const isActive = activeLabel === p.label
+          const isActive = activeIndex === idx
           const isEndpoint = idx === 0 || idx === pts.length - 1
           return h.circle
             .attrs({
@@ -230,12 +345,11 @@ const renderChartSvg = (
               fill: isActive ? "var(--ev-fg)" : color,
               stroke: "var(--ev-code-bg)",
               "stroke-width": "1.5",
-              tabindex: "0",
+              "data-category": p.label,
               style: "cursor: pointer"
             })
-            .on("pointerenter", ChartMessage.SelectPoint({ label: p.label }))
-            .on("focus", ChartMessage.SelectPoint({ label: p.label }))
-            .on("click", ChartMessage.SelectPoint({ label: p.label }))
+            .on("pointerenter", ChartMessage.Preview({ index: idx }))
+            .on("click", ChartMessage.SelectPoint({ index: idx }))
         }),
         lastPt !== undefined &&
           h.svgText
@@ -251,109 +365,11 @@ const renderChartSvg = (
       )
   }
 
-  if (block.chartType === "hbar") {
-    const width = 620
-    const rowH = 38
-    const padL = 136
-    const padR = 84
-    const padT = 20
-    const padB = 36
-    const height = padT + catCount * rowH + padB
-    const primary = series[0]
-    const vals = primary?.values ?? []
-    const { min, max } = niceBounds([...vals, ...refValues], true)
-    const plotW = width - padL - padR
-    const mapX = (v: number): number =>
-      padL + ((v - min) / (max - min || 1)) * plotW
-    const zeroX = mapX(0)
-    const ticks = buildTicks(min, max, 5)
-    const color = seriesColor(0)
-
-    return h.svg
-      .attrs({
-        width: String(width),
-        height: String(height),
-        viewBox: `0 0 ${String(width)} ${String(height)}`,
-        role: "img",
-        "aria-label": block.ariaLabel
-      })
-      .children(
-        ...ticks.map((tick) => {
-          const x = mapX(tick)
-          return h.g.children(
-            h.line.attrs({
-              x1: String(x),
-              y1: String(padT),
-              x2: String(x),
-              y2: String(height - padB),
-              stroke: "var(--ev-hairline)",
-              "stroke-width": "1"
-            }),
-            h.svgText
-              .attrs({
-                x: String(x),
-                y: String(height - 12),
-                "text-anchor": "middle",
-                "font-size": "12",
-                fill: "var(--ev-fg-muted)"
-              })
-              .children(formatNumber(tick, block.unit))
-          )
-        }),
-        renderReferenceLineX(h, block, mapX, padT, height - padB),
-        ...categories.map((cat, idx) => {
-          const v = vals[idx] ?? 0
-          const y = padT + idx * rowH + 6
-          const barH = rowH - 12
-          const xVal = mapX(v)
-          const barX = Math.min(zeroX, xVal)
-          const barW = Math.max(2, Math.abs(xVal - zeroX))
-          const isActive = activeLabel === cat
-          return h.g
-            .attrs({ tabindex: "0", style: "cursor: pointer" })
-            .on("pointerenter", ChartMessage.SelectPoint({ label: cat }))
-            .on("focus", ChartMessage.SelectPoint({ label: cat }))
-            .on("click", ChartMessage.SelectPoint({ label: cat }))
-            .children(
-              h.svgText
-                .attrs({
-                  x: String(padL - 10),
-                  y: String(y + barH / 2 + 4),
-                  "text-anchor": "end",
-                  "font-size": "12",
-                  "font-weight": isActive ? "600" : "500",
-                  fill: "var(--ev-fg)"
-                })
-                .children(cat),
-              h.rect.attrs({
-                x: String(barX),
-                y: String(y),
-                width: String(barW),
-                height: String(barH),
-                rx: "4",
-                fill: color,
-                stroke: isActive ? "var(--ev-fg)" : "none",
-                "stroke-width": isActive ? "2" : "0"
-              }),
-              h.svgText
-                .attrs({
-                  x: String(barX + barW + 8),
-                  y: String(y + barH / 2 + 4),
-                  "text-anchor": "start",
-                  "font-size": "12",
-                  "font-weight": "500",
-                  fill: "var(--ev-fg)"
-                })
-                .children(formatNumber(v, block.unit))
-            )
-        })
-      )
-  }
-
-  const width = 620
-  const height = 280
-  const padL = 68
-  const padR = 24
+  const bars = block.chartType === "bar" || block.chartType === "grouped"
+  const labelledBars = bars && catCount <= 8 && series.length <= 2
+  const height = labelledBars ? 232 : 280
+  const padL = labelledBars ? 8 : width < 400 && !block.unit ? 48 : 68
+  const padR = labelledBars ? 8 : width < 400 ? 12 : 24
   const padT = 26
   const padB = 42
   const plotW = width - padL - padR
@@ -371,8 +387,9 @@ const renderChartSvg = (
       readonly isFirst: boolean
     }> = []
     let running = 0
-    categories.forEach((cat, idx) => {
-      const delta = vals[idx] ?? 0
+    categories.slice(0, vals.length).forEach((cat, idx) => {
+      const delta = vals[idx]
+      if (delta === undefined) return
       const start = idx === 0 ? 0 : running
       const end = idx === 0 ? delta : running + delta
       running = end
@@ -417,13 +434,13 @@ const renderChartSvg = (
         }),
         renderReferenceLineY(h, block, mapY, padL, width - padR),
         ...steps.map((step, idx) => {
-          const barW = Math.max(18, Math.min(54, slotW * 0.62))
+          const barW = Math.min(54, slotW * 0.62)
           const cx = padL + idx * slotW + slotW / 2
           const y1 = mapY(step.start)
           const y2 = mapY(step.end)
           const topY = Math.min(y1, y2)
           const barH = Math.max(2, Math.abs(y2 - y1))
-          const isActive = activeLabel === step.cat
+          const isActive = activeIndex === idx
           const fill = step.isFirst
             ? seriesColor(0)
             : step.delta >= 0
@@ -436,10 +453,9 @@ const renderChartSvg = (
               : undefined
 
           return h.g
-            .attrs({ tabindex: "0", style: "cursor: pointer" })
-            .on("pointerenter", ChartMessage.SelectPoint({ label: step.cat }))
-            .on("focus", ChartMessage.SelectPoint({ label: step.cat }))
-            .on("click", ChartMessage.SelectPoint({ label: step.cat }))
+            .attrs({ "data-category": step.cat, style: "cursor: pointer" })
+            .on("pointerenter", ChartMessage.Preview({ index: idx }))
+            .on("click", ChartMessage.SelectPoint({ index: idx }))
             .children(
               prevRightX !== undefined &&
                 h.line.attrs({
@@ -456,7 +472,6 @@ const renderChartSvg = (
                 y: String(topY),
                 width: String(barW),
                 height: String(barH),
-                rx: "4",
                 fill,
                 stroke: isActive ? "var(--ev-fg)" : "none",
                 "stroke-width": isActive ? "2" : "0"
@@ -504,7 +519,7 @@ const renderChartSvg = (
     const mapY = (v: number): number =>
       padT + plotH - ((v - min) / (max - min || 1)) * plotH
     const ticks = buildTicks(min, max, 5)
-    const barW = Math.max(18, Math.min(56, slotW * 0.6))
+    const barW = Math.min(56, slotW * 0.6)
 
     return h.svg
       .attrs({
@@ -540,11 +555,12 @@ const renderChartSvg = (
         renderReferenceLineY(h, block, mapY, padL, width - padR),
         ...categories.map((cat, cIdx) => {
           const cx = padL + cIdx * slotW + slotW / 2
-          const isActive = activeLabel === cat
+          const isActive = activeIndex === cIdx
           let posAcc = 0
           let negAcc = 0
           const rects = series.map((s, sIdx) => {
-            const v = s.values[cIdx] ?? 0
+            const v = s.values[cIdx]
+            if (v === undefined) return false as const
             const base = v >= 0 ? posAcc : negAcc
             const next = base + v
             if (v >= 0) posAcc = next
@@ -556,7 +572,6 @@ const renderChartSvg = (
               y: String(yTop),
               width: String(barW),
               height: String(Math.max(1, yBot - yTop)),
-              rx: "2",
               fill: seriesColor(sIdx),
               stroke: isActive ? "var(--ev-fg)" : "var(--ev-code-bg)",
               "stroke-width": isActive ? "1.5" : "0.75"
@@ -564,10 +579,9 @@ const renderChartSvg = (
           })
           const total = posAcc + negAcc
           return h.g
-            .attrs({ tabindex: "0", style: "cursor: pointer" })
-            .on("pointerenter", ChartMessage.SelectPoint({ label: cat }))
-            .on("focus", ChartMessage.SelectPoint({ label: cat }))
-            .on("click", ChartMessage.SelectPoint({ label: cat }))
+            .attrs({ "data-category": cat, style: "cursor: pointer" })
+            .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
+            .on("click", ChartMessage.SelectPoint({ index: cIdx }))
             .children(
               ...rects,
               categories.length <= 10 &&
@@ -580,7 +594,11 @@ const renderChartSvg = (
                     "font-weight": "500",
                     fill: "var(--ev-fg)"
                   })
-                  .children(formatNumber(total, block.unit)),
+                  .children(
+                    series.some((s) => s.values[cIdx] === undefined)
+                      ? "—"
+                      : formatNumber(total, block.unit)
+                  ),
               h.svgText
                 .attrs({
                   x: String(cx),
@@ -604,7 +622,7 @@ const renderChartSvg = (
   const mapY = (v: number): number =>
     padT + plotH - ((v - min) / (max - min || 1)) * plotH
   const zeroY = mapY(0)
-  const ticks = buildTicks(min, max, 5)
+  const ticks = labelledBars ? [] : buildTicks(min, max, 5)
 
   if (block.chartType === "line" || block.chartType === "area") {
     const mapX = (idx: number): number =>
@@ -645,11 +663,10 @@ const renderChartSvg = (
         renderReferenceLineY(h, block, mapY, padL, width - padR),
         ...series.map((s, sIdx) => {
           const color = seriesColor(sIdx)
-          const pts = categories.map((cat, idx) => ({
-            cat,
-            v: s.values[idx] ?? 0,
+          const pts = s.values.slice(0, categories.length).map((v, idx) => ({
+            cat: categories[idx] ?? String(idx + 1),
             x: mapX(idx),
-            y: mapY(s.values[idx] ?? 0)
+            y: mapY(v)
           }))
           const lineD = pts
             .map(
@@ -677,8 +694,8 @@ const renderChartSvg = (
                 "stroke-linecap": "round",
                 "stroke-linejoin": "round"
               }),
-            ...pts.map((p) => {
-              const isActive = activeLabel === p.cat
+            ...pts.map((p, index) => {
+              const isActive = activeIndex === index
               return h.circle
                 .attrs({
                   cx: String(p.x),
@@ -687,12 +704,11 @@ const renderChartSvg = (
                   fill: isActive ? "var(--ev-fg)" : color,
                   stroke: "var(--ev-code-bg)",
                   "stroke-width": "1.5",
-                  tabindex: "0",
+                  "data-category": p.cat,
                   style: "cursor: pointer"
                 })
-                .on("pointerenter", ChartMessage.SelectPoint({ label: p.cat }))
-                .on("focus", ChartMessage.SelectPoint({ label: p.cat }))
-                .on("click", ChartMessage.SelectPoint({ label: p.cat }))
+                .on("pointerenter", ChartMessage.Preview({ index }))
+                .on("click", ChartMessage.SelectPoint({ index }))
             })
           )
         }),
@@ -701,7 +717,7 @@ const renderChartSvg = (
             .attrs({
               x: String(mapX(idx)),
               y: String(height - 14),
-              "text-anchor": "middle",
+              "text-anchor": idx === catCount - 1 && idx > 0 ? "end" : "middle",
               "font-size": "12",
               fill: "var(--ev-fg-muted)"
             })
@@ -710,11 +726,10 @@ const renderChartSvg = (
       )
   }
 
-  const seriesCount = Math.max(1, block.chartType === "bar" ? 1 : series.length)
-  const visibleSeries = block.chartType === "bar" ? series.slice(0, 1) : series
+  const seriesCount = Math.max(1, series.length)
   const groupW = Math.min(slotW * 0.76, seriesCount * 42)
-  const barGap = seriesCount > 1 ? 4 : 0
-  const barW = Math.max(10, (groupW - barGap * (seriesCount - 1)) / seriesCount)
+  const barGap = seriesCount > 1 ? Math.min(4, groupW / (seriesCount * 3)) : 0
+  const barW = (groupW - barGap * (seriesCount - 1)) / seriesCount
 
   return h.svg
     .attrs({
@@ -747,37 +762,42 @@ const renderChartSvg = (
             .children(formatNumber(tick, block.unit))
         )
       }),
+      labelledBars &&
+        h.line.attrs({
+          x1: String(padL),
+          y1: String(zeroY),
+          x2: String(width - padR),
+          y2: String(zeroY),
+          stroke: "var(--ev-border-strong)"
+        }),
       renderReferenceLineY(h, block, mapY, padL, width - padR),
       ...categories.map((cat, cIdx) => {
         const cx = padL + cIdx * slotW + slotW / 2
         const groupStart = cx - groupW / 2
-        const isActive = activeLabel === cat
+        const isActive = activeIndex === cIdx
         return h.g
-          .attrs({ tabindex: "0", style: "cursor: pointer" })
-          .on("pointerenter", ChartMessage.SelectPoint({ label: cat }))
-          .on("focus", ChartMessage.SelectPoint({ label: cat }))
-          .on("click", ChartMessage.SelectPoint({ label: cat }))
+          .attrs({ "data-category": cat, style: "cursor: pointer" })
+          .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
+          .on("click", ChartMessage.SelectPoint({ index: cIdx }))
           .children(
-            ...visibleSeries.map((s, sIdx) => {
-              const v = s.values[cIdx] ?? 0
+            ...series.map((s, sIdx) => {
+              const v = s.values[cIdx]
+              if (v === undefined) return false as const
               const yVal = mapY(v)
               const topY = Math.min(zeroY, yVal)
               const barH = Math.max(2, Math.abs(yVal - zeroY))
               const bx = groupStart + sIdx * (barW + barGap)
-              const showDirect =
-                categories.length <= 8 && visibleSeries.length <= 2
               return h.g.children(
                 h.rect.attrs({
                   x: String(bx),
                   y: String(topY),
                   width: String(barW),
                   height: String(barH),
-                  rx: "4",
                   fill: seriesColor(sIdx),
                   stroke: isActive ? "var(--ev-fg)" : "none",
                   "stroke-width": isActive ? "2" : "0"
                 }),
-                showDirect &&
+                labelledBars &&
                   h.svgText
                     .attrs({
                       x: String(bx + barW / 2),
@@ -806,33 +826,38 @@ const renderChartSvg = (
 
 export const ChartView = ChartDef.make({
   init: () => ({
-    activeLabel: ""
+    width: maxWidth,
+    selected: -1,
+    preview: -1
   }),
   update: {
-    SelectPoint: ($, { label }) => $.evolve({ activeLabel: label }),
-    ClearPoint: ($) => $.evolve({ activeLabel: "" })
+    Measured: ($, { width }) =>
+      $.model.width === width ? $.model : $.evolve({ width }),
+    SelectPoint: ($, { index }) => $.evolve({ selected: index, preview: -1 }),
+    Preview: ($, { index }) =>
+      $.model.selected >= 0 ? $.model : $.evolve({ preview: index })
   },
   view: (h, model) => {
     const { block } = h.props
-    const activeIndex = block.categories.indexOf(model.activeLabel)
+    const horizontal = block.chartType === "hbar"
+    const activeIndex = model.selected < 0 ? model.preview : model.selected
     const readoutText =
       activeIndex >= 0
-        ? `${model.activeLabel}: ${block.series
-            .map((s) => {
-              const v = s.values[activeIndex] ?? 0
-              return `${s.name} ${formatNumber(v, block.unit)}`
-            })
-            .join(" · ")}`
-        : "Hover, focus, or click a bar or point to inspect exact values."
+        ? compareAt(block, activeIndex)
+        : horizontal && block.referenceLine && block.categories.length > 0
+          ? `Select a row to compare with ${formatNumber(block.referenceLine.value, block.unit)}.`
+          : ""
 
     const showLegend =
-      block.series.length > 1 || block.chartType === "waterfall"
+      (block.series.length > 1 && block.chartType !== "hbar") ||
+      block.chartType === "waterfall"
 
+    const plot = h.div.class("ev-chart-box")
     const chartBody = [
-      h.div
-        .class("ev-chart-box")
+      (horizontal ? plot : plot.onMount(MeasurePlot({})))
+        .on("pointerleave", ChartMessage.Preview({ index: -1 }))
         .children(
-          showLegend &&
+          (showLegend || block.referenceLine !== undefined) &&
             h.div
               .class("ev-chart-legend")
               .children(
@@ -863,61 +888,82 @@ export const ChartView = ChartDef.make({
                           "Decrease"
                         )
                     ]
-                  : block.series.map((s, idx) =>
-                      h.span
-                        .class("ev-legend-item")
-                        .children(
-                          h.span
-                            .class("ev-legend-swatch")
-                            .attr("style", `background: ${seriesColor(idx)}`),
-                          s.name
-                        )
-                    ))
+                  : showLegend
+                    ? block.series.map((s, idx) =>
+                        h.span
+                          .class("ev-legend-item")
+                          .children(
+                            h.span
+                              .class("ev-legend-swatch")
+                              .attr("style", `background: ${seriesColor(idx)}`),
+                            s.name
+                          )
+                      )
+                    : []),
+                block.referenceLine !== undefined &&
+                  h.span
+                    .class("ev-legend-item")
+                    .children(
+                      h.span.class(
+                        "ev-legend-rule",
+                        horizontal && "ev-rule-vertical"
+                      ),
+                      referenceLabel(block)
+                    )
               ),
-          renderChartSvg(h, block, model.activeLabel),
-          h.div
-            .class("ev-chart-readout")
-            .attr("style", "font-variant-numeric: tabular-nums")
-            .attr("aria-live", "polite")
-            .children(readoutText)
+          horizontal
+            ? renderHorizontalBars(h, block, model.selected)
+            : renderChartSvg(h, block, model.width, activeIndex),
+          h.div.class("ev-chart-readout").children(
+            !horizontal &&
+              block.categories.length > 0 &&
+              h.select
+                .class("ev-select")
+                .attr("aria-label", `Inspect: ${block.ariaLabel}`)
+                .value(String(model.selected))
+                .on("change", ({ value }) =>
+                  ChartMessage.SelectPoint({ index: Number(value) })
+                )
+                .children(
+                  h.option.attr("value", "-1").children("Inspect"),
+                  ...block.categories.map((cat, idx) =>
+                    h.option.attr("value", String(idx)).children(cat)
+                  )
+                ),
+            h.output.attr("aria-live", "polite").children(readoutText)
+          )
         ),
       block.source !== undefined &&
         h.div.class("ev-chart-source").children(`Source: ${block.source}`),
-      h.details
-        .class("ev-fold")
-        .children(
-          h.summary("Data table"),
-          h.div
-            .class("ev-table-wrap")
-            .children(
-              h.table
-                .class("ev-table")
-                .children(
-                  h.thead.children(
-                    h.tr.children(
-                      h.th("Category"),
-                      ...block.series.map((s) =>
-                        h.th.class("ev-num").children(s.name)
-                      )
-                    )
-                  ),
-                  h.tbody.children(
-                    ...block.categories.map((cat, idx) =>
-                      h.tr.children(
-                        h.td(cat),
-                        ...block.series.map((s) =>
-                          h.td
-                            .class("ev-num")
-                            .children(
-                              formatNumber(s.values[idx] ?? 0, block.unit)
-                            )
-                        )
-                      )
-                    )
+      h.details.class("ev-fold").children(
+        h.summary("Data table"),
+        h.div.class("ev-table-wrap").children(
+          h.table.class("ev-table").children(
+            h.caption(block.ariaLabel),
+            h.thead.children(
+              h.tr.children(
+                h.th.attr("scope", "col").children("Category"),
+                ...block.series.map((s) =>
+                  h.th.attr("scope", "col").class("ev-num").children(s.name)
+                )
+              )
+            ),
+            h.tbody.children(
+              ...block.categories.map((cat, idx) =>
+                h.tr.children(
+                  h.th.attr("scope", "row").children(cat),
+                  ...block.series.map((s) =>
+                    h.td
+                      .class("ev-num")
+                      .attr("data-value", String(s.values[idx] ?? ""))
+                      .children(reading(s.values[idx], block.unit))
                   )
                 )
+              )
             )
+          )
         )
+      )
     ] as const
 
     if (h.props.embedded === true) {
