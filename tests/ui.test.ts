@@ -1,8 +1,9 @@
 import { HtmlServer } from "effect/ui/html"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator } from "effect/ui/testing"
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing"
+import { Locator, TestHost } from "effect/ui/testing"
 import { describe, expect, test } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
+import { TestClock } from "effect/testing"
 import { auditMarkup } from "effect-ui-extra/a11y"
 import { Window } from "happy-dom"
 import {
@@ -21,11 +22,14 @@ import {
 } from "../src/schema/blocks.js"
 import type { VisualDocument } from "../src/schema/index.js"
 import { VisualApp } from "../src/ui/App.js"
+import { ChartView } from "../src/ui/ChartView.js"
 import { CompareView } from "../src/ui/CompareView.js"
 import { GraphView } from "../src/ui/GraphView.js"
 import { PlaygroundView } from "../src/ui/PlaygroundView.js"
 import { PrWorkbenchView } from "../src/ui/PrWorkbenchView.js"
 import { StepperView } from "../src/ui/StepperView.js"
+
+const playLayer = Layer.mergeAll(TestHost.layer(), TestClock.layer())
 
 const graphBlock = GraphBlockSchema.make({
   title: "Service Topology",
@@ -294,6 +298,55 @@ const fullDoc: VisualDocument = {
 }
 
 describe("VisualApp SSR and accessibility", () => {
+  test("the standalone page introduces its evidence even without chat", async () => {
+    const context = {
+      source: "Timings <sample> & notes",
+      date: "15 May 2026",
+      conclusion: "The 99th percentile was 88 ms.",
+      limits: "One short test run."
+    }
+    const doc = {
+      title: "How long did it take?",
+      subtitle: "API measurements",
+      blocks: [chartBlock]
+    }
+    const render = async (input: VisualDocument) => {
+      const rendered = await Effect.runPromise(
+        HtmlServer.renderToHtml(VisualApp, { doc: input })
+      )
+      expect(auditMarkup(rendered.html)).toEqual([])
+      const win = new Window()
+      try {
+        const page = new win.DOMParser().parseFromString(
+          rendered.html,
+          "text/html"
+        )
+        return {
+          title: page.querySelector("h1")?.textContent,
+          body: page.body.textContent,
+          table: page.querySelector("table")?.textContent
+        }
+      } finally {
+        win.close()
+      }
+    }
+    const file = await render({ ...doc, context, mode: "standalone" })
+    const inline = await render({ ...doc, context, mode: "t3" })
+    expect(file.title).toBe(doc.title)
+    expect(file.body).toContain(doc.subtitle)
+    for (const value of Object.values(context)) {
+      expect(file.body).toContain(value)
+    }
+    expect(inline.body).toContain(doc.title)
+    expect(inline.body).toContain(context.conclusion)
+    expect(inline.table).toContain("88 ms")
+    expect(file.table).toEqual(inline.table)
+    const legacy = await render({ ...doc, mode: "standalone" })
+    expect(legacy.title).toBe(doc.title)
+    expect(legacy.body).toContain(doc.subtitle)
+    expect(legacy.body).not.toContain("Source:")
+  })
+
   test("renders all 9 block types with zero auditMarkup violations", async () => {
     const rendered = await Effect.runPromise(
       HtmlServer.renderToHtml(VisualApp, { doc: fullDoc })
@@ -320,17 +373,150 @@ describe("VisualApp SSR and accessibility", () => {
       expect(label.length).toBeGreaterThan(0)
     }
 
-    const toggleBtn = parsed.querySelector("button[aria-labelledby]")
-    expect(toggleBtn).not.toBeNull()
-    const labelledBy = toggleBtn?.getAttribute("aria-labelledby") ?? ""
-    expect(labelledBy.length).toBeGreaterThan(0)
-    const labelEl = parsed.getElementById(labelledBy)
-    expect(labelEl).not.toBeNull()
-    expect(labelEl?.textContent).toBe("Enable cache")
+    const toggle = [...parsed.querySelectorAll("button")].find(
+      (button) => button.textContent === "Enable cache"
+    )
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false")
+    expect(parsed.querySelector("table.ev-table caption")?.textContent).toBe(
+      chartBlock.ariaLabel
+    )
+    expect(
+      parsed.querySelector("table.ev-table th[scope=row]")?.textContent
+    ).toBe(chartBlock.categories[0])
   })
 })
 
 describe("Interactive MVU components", () => {
+  test("visible choices keep the reason in sync and reset without presets", () => {
+    const block = PlaygroundBlockSchema.make({
+      title: "Where does the extra hour help?",
+      controls: [
+        PlaygroundSelectControlSchema.make({
+          id: "move",
+          label: "Move to",
+          display: "radio",
+          options: [
+            { label: "Monday", value: 1 },
+            { label: "Wednesday", value: 2 }
+          ]
+        })
+      ],
+      outputs: [
+        {
+          id: "covered",
+          label: "Days covered",
+          expr: "move == 1 ? 3 : 4",
+          unit: "of 5"
+        }
+      ],
+      feedback: [
+        { when: "covered == 3", text: "Monday is still short." },
+        { when: "covered == 4", text: "Wednesday is covered." }
+      ],
+      chart: {
+        ariaLabel: "Current and trial hours",
+        chartType: "hbar",
+        unit: "h",
+        categories: ["Mon", "Wed"],
+        series: [
+          { name: "Original", values: [2, 3] },
+          { name: "Trial", values: ["2 + (move == 1)", "3 + (move == 2)"] }
+        ],
+        referenceLine: { label: "Target", value: 4 }
+      }
+    })
+    return Effect.gen(function* () {
+      const s = yield* HtmlPlay.make(PlaygroundView, { block })
+      const mon = HtmlLocator.role("radio", { name: "Monday" })
+      const wed = HtmlLocator.role("radio", { name: "Wednesday" })
+      yield* s
+        .expect(HtmlLocator.role("radiogroup", { name: "Move to" }))
+        .toExist()
+      yield* s.expect(mon).toHaveAttribute("aria-checked", "true")
+      yield* s.expect(Locator.text("Monday is still short.")).toExist()
+      yield* s.click(
+        HtmlLocator.role("button", { name: "Mon: Original 2 h · Trial 3 h" })
+      )
+      yield* s
+        .expect(
+          Locator.text("Mon vs 4 h: Original 2 h below · Trial 1 h below")
+        )
+        .toExist()
+      yield* s.keydown(mon, "ArrowRight")
+      yield* s.expect(wed).toHaveAttribute("aria-checked", "true")
+      yield* s.expect(Locator.text("4 of 5")).toExist()
+      yield* s.expect(Locator.text("Wednesday is covered.")).toExist()
+      yield* s
+        .expect(
+          Locator.text("Mon vs 4 h: Original 2 h below · Trial 2 h below")
+        )
+        .toExist()
+      yield* s.click(HtmlLocator.role("button", { name: "Reset" }))
+      yield* s.expect(mon).toHaveAttribute("aria-checked", "true")
+      yield* s.expect(Locator.text("3 of 5")).toExist()
+      yield* s.expect(Locator.text("Monday is still short.")).toExist()
+    }).pipe(Effect.scoped, Effect.provide(playLayer), Effect.runPromise)
+  })
+
+  test("a broken formula cannot turn into a plausible measured zero", async () => {
+    const block = PlaygroundBlockSchema.make({
+      title: "Travel time",
+      controls: [],
+      outputs: [],
+      chart: {
+        ariaLabel: "Journey times",
+        chartType: "hbar",
+        categories: ["A", "B"],
+        series: [{ name: "Minutes", values: [0, "missing + 1"] }]
+      }
+    })
+    const rendered = await Effect.runPromise(
+      HtmlServer.renderToHtml(PlaygroundView, { block })
+    )
+    expect(rendered.html).toContain(
+      "The chart needs a valid number for each calculation."
+    )
+    expect(rendered.html).not.toContain("ev-chart-box")
+  })
+
+  test("a missing observation differs from zero in the plot, inspection and table", async () => {
+    const block = ChartBlockSchema.make({
+      title: "Readings",
+      ariaLabel: "Two measurements",
+      chartType: "hbar",
+      categories: ["Day", "Day"],
+      series: [
+        { name: "East", values: [0, 4] },
+        { name: "West", values: [2] }
+      ]
+    })
+    const rendered = await Effect.runPromise(
+      HtmlServer.renderToHtml(ChartView, { block })
+    )
+    const win = new Window()
+    try {
+      const page = new win.DOMParser().parseFromString(
+        rendered.html,
+        "text/html"
+      )
+      expect(
+        [...page.querySelectorAll("tbody td")].map((cell) => cell.textContent)
+      ).toEqual(["0", "2", "4", "No value"])
+      expect(page.querySelector(".ev-bars")?.textContent).toContain("No value")
+      expect(page.querySelectorAll(".ev-bars rect")).toHaveLength(2)
+    } finally {
+      win.close()
+    }
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ChartView, { block })
+      s.click(
+        HtmlLocator.role("button", { name: "Day: East 4 · West No value" })
+      )
+        .expect(Locator.text("Day: East 4 · West No value"))
+        .toExist()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
   test("CompareView toggles side-by-side and overlay modes", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(CompareView, { block: compareBlock })
@@ -348,17 +534,17 @@ describe("Interactive MVU components", () => {
   })
 
   test("StepperView navigates steps via buttons and keyboard", () => {
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(StepperView, { block: stepperBlock })
-      s.expect(HtmlLocator.role("tab", { name: "1. Install" }))
-        .toHaveAttribute("aria-selected", "true")
-        .click(HtmlLocator.role("button", { name: "Next" }))
-        .expect(HtmlLocator.role("tab", { name: "2. Verify" }))
-        .toHaveAttribute("aria-selected", "true")
-        .keydown(HtmlLocator.role("tab", { name: "2. Verify" }), "Home")
-        .expect(HtmlLocator.role("tab", { name: "1. Install" }))
-        .toHaveAttribute("aria-selected", "true")
-    }).pipe(Effect.scoped, Effect.runSync)
+    return Effect.gen(function* () {
+      const s = yield* HtmlPlay.make(StepperView, { block: stepperBlock })
+      const first = HtmlLocator.role("tab", { name: "1. Install" })
+      const last = HtmlLocator.role("tab", { name: "2. Verify" })
+      yield* s.expect(first).toHaveAttribute("aria-selected", "true")
+      yield* s.click(HtmlLocator.role("button", { name: "Next" }))
+      yield* s.expect(last).toHaveAttribute("aria-selected", "true")
+      yield* s.keydown(last, "Home")
+      yield* s.expect(first).toHaveAttribute("aria-selected", "true")
+      yield* s.expect(first).toBeFocused()
+    }).pipe(Effect.scoped, Effect.provide(playLayer), Effect.runPromise)
   })
 
   test("PlaygroundView defaults Select without value and updates KPIs on toggle", () => {
@@ -371,6 +557,8 @@ describe("Interactive MVU components", () => {
         .expect(Locator.text("400 req/s"))
         .toExist()
         .click(HtmlLocator.role("button", { name: "Enable cache" }))
+        .expect(HtmlLocator.role("button", { name: "Enable cache" }))
+        .toHaveAttribute("aria-pressed", "true")
         .expect(Locator.text("800 req/s"))
         .toExist()
     }).pipe(Effect.scoped, Effect.runSync)
@@ -426,15 +614,19 @@ describe("Interactive MVU components", () => {
       ]
     }
 
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(VisualApp, { doc: minimalStandalone })
-      s.click(HtmlLocator.role("button", { name: "Maia" }))
-        .expect(HtmlLocator.role("button", { name: "Maia" }))
-        .toHaveAttribute("aria-pressed", "true")
-        .click(HtmlLocator.role("button", { name: "Dark" }))
-        .expect(HtmlLocator.role("button", { name: "Dark" }))
-        .toHaveAttribute("aria-pressed", "true")
-    }).pipe(Effect.scoped, Effect.runSync)
+    return Effect.gen(function* () {
+      const s = yield* HtmlPlay.make(VisualApp, { doc: minimalStandalone })
+      const trigger = HtmlLocator.role("button", { name: "Appearance" })
+      yield* s.click(trigger)
+      yield* s.expect(trigger).toHaveAttribute("aria-expanded", "true")
+      for (const name of ["Maia", "Dark"]) {
+        const choice = HtmlLocator.role("button", { name })
+        yield* s.click(choice)
+        yield* s.expect(choice).toHaveAttribute("aria-pressed", "true")
+      }
+      yield* s.click(trigger)
+      yield* s.expect(trigger).toHaveAttribute("aria-expanded", "false")
+    }).pipe(Effect.scoped, Effect.provide(playLayer), Effect.runPromise)
   })
 
   test("PrWorkbenchView diff cache distinguishes same-length patches differing past char 64", async () => {

@@ -7,9 +7,19 @@ import { RenderModeSchema, ThemeStyleSchema } from "./common.js"
 export * from "./common.js"
 export * from "./blocks.js"
 
+const ContextText = Schema.String.check(Schema.isPattern(/\S/u))
+
 export const VisualDocumentSchema = Schema.Struct({
   title: Schema.String,
   subtitle: Schema.optional(Schema.String),
+  context: Schema.optionalKey(
+    Schema.Struct({
+      source: ContextText,
+      date: ContextText,
+      conclusion: ContextText,
+      limits: ContextText
+    })
+  ),
   style: Schema.optional(ThemeStyleSchema),
   mode: Schema.optional(RenderModeSchema),
   blocks: Schema.Array(VisualBlockSchema)

@@ -22,6 +22,7 @@ const MediaResponseSchema = openStruct({
 })
 
 const EvalPayloadSchema = openStruct({
+  width: Schema.optional(Schema.Finite),
   scheme: Schema.optional(Schema.String),
   issues: Schema.optional(Schema.Array(Schema.String)),
   mountedHtml: Schema.optional(Schema.String)
@@ -419,7 +420,9 @@ const runAgentBrowser = (
     )
   )
 
-const BROWSER_AUDIT_SCRIPT = `(() => {
+const BROWSER_AUDIT_SCRIPT = `(async () => {
+  await document.fonts.ready;
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
   const root = document.querySelector('.ev-root[data-ev-mounted="true"]');
   if (!root) {
@@ -428,6 +431,137 @@ const BROWSER_AUDIT_SCRIPT = `(() => {
 
   if (document.documentElement.scrollWidth > window.innerWidth + 1) {
     issues.push('horizontal overflow: scrollWidth=' + document.documentElement.scrollWidth + ' > innerWidth=' + window.innerWidth);
+  }
+
+  // Expand the viewport vertically for normal document scrolling. Let the browser
+  // intersect with nested clips, including transforms and clip-path, in one space.
+  const evidenceSelector = 'svg text, svg rect, svg circle, svg path, svg line[stroke-dasharray], .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span, .ev-bar-row line';
+  const charts = Array.from(document.querySelectorAll('.ev-chart-box'));
+  const byChart = charts.map(chart => Array.from(chart.querySelectorAll(evidenceSelector)));
+  const evidence = byChart.flat();
+  const geometry = new Map();
+  if (evidence.length) {
+    await new Promise(resolve => {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) geometry.set(entry.target, entry);
+        observer.disconnect();
+        resolve();
+      }, { rootMargin: (document.documentElement.scrollHeight + innerHeight) + 'px 0px' });
+      for (const el of evidence) observer.observe(el);
+    });
+  }
+  const fits = (el) => {
+    const entry = geometry.get(el);
+    if (!entry?.isIntersecting) return false;
+    const r = entry.boundingClientRect;
+    const visible = entry.intersectionRect;
+    if (visible.width + 0.5 < r.width || visible.height + 0.5 < r.height) return false;
+    const stroke = el.localName === 'line' || el.localName === 'path';
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
+        (!stroke && (r.width <= 0 || r.height <= 0)) ||
+        (el.localName === 'line' && r.width === 0 && r.height === 0) ||
+        r.left < -0.5 || r.right > innerWidth + 0.5) return false;
+    if (el instanceof HTMLElement && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) return false;
+    return true;
+  };
+
+  const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  const expected = (spec.blocks || []).flatMap(b =>
+    b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
+  );
+  for (const [i, block] of expected.entries()) {
+    const chart = charts[i];
+    const report = (what) => issues.push('Chart "' + block.ariaLabel + '": ' + what);
+    if (!chart) {
+      report('missing chart');
+      continue;
+    }
+    const rows = chart.querySelectorAll('.ev-bar-row, svg g[data-category], svg g[tabindex]');
+    const horizontal = chart.querySelector('.ev-bars');
+    const grouped = ['bar', 'grouped', 'stacked', 'waterfall'].includes(block.chartType);
+    const points = block.chartType === 'line' || block.chartType === 'area';
+    const series = block.chartType === 'waterfall' ? block.series.slice(0, 1) : block.series;
+    const directLabels = ['bar', 'grouped'].includes(block.chartType) &&
+      block.categories.length <= 8 && series.length <= 2 && chart.querySelector('g[data-category]');
+    if (horizontal && series.length <= 2) {
+      const headings = horizontal.querySelectorAll('.ev-bars-head > span');
+      for (const [j, s] of series.entries()) {
+        if (headings[j]?.textContent !== s.name) report('missing series "' + s.name + '"');
+      }
+    }
+    if (!horizontal && !grouped && !points) continue;
+    const axis = points ? chart.querySelectorAll('svg > text') : [];
+    const table = chart.parentElement.querySelectorAll('.ev-table tbody tr');
+    for (const [idx, label] of block.categories.entries()) {
+      const row = rows[idx];
+      const text = points ? axis[idx] : horizontal
+        ? row?.querySelector('.ev-category') : row?.querySelector(':scope > text:last-child');
+      if (text?.textContent !== label) {
+        report('missing category "' + label + '" at position ' + (idx + 1));
+        continue;
+      }
+      if (points) continue;
+      const cells = table[idx]?.querySelectorAll('td');
+      if (horizontal) {
+        const measures = row.querySelectorAll('.ev-measure');
+        const lanes = row.querySelectorAll('svg');
+        if (series.length === 1 && block.referenceLine && measures.length < 2)
+          report('missing difference for "' + label + '"');
+        for (const [j, s] of series.entries()) {
+          if (!measures[j] || measures[j].textContent !== cells?.[j]?.textContent)
+            report('missing or inconsistent value for "' + label + '" in "' + s.name + '"');
+          const value = typeof s.values[idx] === 'string' ? Number(cells?.[j]?.dataset.value) : s.values[idx];
+          if (!lanes[j] || (value !== undefined && value !== 0 && !lanes[j].querySelector('rect')))
+            report('missing mark for "' + label + '" in "' + s.name + '"');
+          if (block.referenceLine && !lanes[j]?.querySelector('.ev-target'))
+            report('missing reference for "' + label + '" in "' + s.name + '"');
+        }
+      } else {
+        if (row.querySelectorAll('rect').length < series.filter(s => idx < s.values.length).length)
+          report('missing mark for "' + label + '"');
+        if (directLabels) {
+          const labels = row.querySelectorAll(':scope > g > text');
+          let k = 0;
+          for (const [j, s] of series.entries()) {
+            if (idx >= s.values.length) continue;
+            if (!labels[k] || labels[k].textContent !== cells?.[j]?.textContent)
+              report('missing or inconsistent value for "' + label + '" in "' + s.name + '"');
+            k++;
+          }
+        }
+      }
+    }
+    if (points && chart.querySelectorAll('circle').length < block.series.reduce((count, s) => count + Math.min(s.values.length, block.categories.length), 0)) report('missing data point');
+  }
+  for (const [index, chart] of charts.entries()) {
+    const name = chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
+    const clipped = byChart[index].filter((el) => !fits(el));
+    if (clipped.length) {
+      const samples = clipped.slice(0, 9).map((el) => {
+        const label = el.textContent.trim() || el.closest('[data-category]')?.getAttribute('data-category') || el.closest('g[tabindex]')?.lastElementChild?.textContent;
+        return el.localName + (label ? ' "' + label.slice(0, 48) + '"' : '');
+      });
+      issues.push('Chart "' + name + '": clipped or hidden evidence (' + clipped.length + '): ' + samples.join(', '));
+    }
+    const labels = Array.from(chart.querySelectorAll('svg text'), el => ({
+      text: el.textContent.trim(), box: el.getBoundingClientRect()
+    })).sort((a, b) => a.box.left - b.box.left);
+    collisions: for (let i = 0; i < labels.length; i++) {
+      const a = labels[i];
+      for (let j = i + 1; j < labels.length; j++) {
+        const b = labels[j];
+        if (b.box.left >= a.box.right - 1) break;
+        if (b.box.top < a.box.bottom - 1 && a.box.top < b.box.bottom - 1) {
+          issues.push('Chart "' + name + '": overlapping labels "' + a.text + '" and "' + b.text + '"');
+          break collisions;
+        }
+      }
+    }
+  }
+
+  const codeBlocks = Array.from(document.querySelectorAll('.ev-code code'));
+  if (codeBlocks.some(el => !/^["']?Geist Mono["']?(,|$)/.test(getComputedStyle(el).fontFamily))) {
+    issues.push('Code should use Geist Mono.');
   }
 
   const probeCanvas = document.createElement('canvas');
@@ -576,7 +710,7 @@ const BROWSER_AUDIT_SCRIPT = `(() => {
     issues.push('WCAG contrast failure (' + lowContrastCount + '): ' + contrastSamples.join(', '));
   }
 
-  return { scheme: isDark ? 'dark' : 'light', issues, mountedHtml: root ? root.outerHTML : '' };
+  return { width: innerWidth, scheme: isDark ? 'dark' : 'light', issues, mountedHtml: root ? root.outerHTML : '' };
 })()`
 
 export const checkBrowserHtml = (
@@ -643,8 +777,28 @@ export const checkBrowserHtml = (
           continue
         }
 
-        yield* runAgentBrowser(["--session", sessionId, "reload"])
-        yield* runAgentBrowser(["--session", sessionId, "wait", "400"])
+        const reload = yield* runAgentBrowser([
+          "--session",
+          sessionId,
+          "reload"
+        ])
+        const ready =
+          reload.exitCode === 0
+            ? yield* runAgentBrowser([
+                "--session",
+                sessionId,
+                "wait",
+                '.ev-root[data-ev-mounted="true"]',
+                "--timeout",
+                "5000"
+              ])
+            : reload
+        if (ready.exitCode !== 0) {
+          issues.push(
+            `Browser check [${scheme}@${String(viewportWidth)}px]: load failed: ${ready.stderr || ready.stdout}`
+          )
+          continue
+        }
 
         const evalRes = yield* runAgentBrowser([
           "--session",
@@ -668,6 +822,11 @@ export const checkBrowserHtml = (
             `Browser check [${scheme}@${String(viewportWidth)}px]: empty or invalid audit payload.`
           )
           continue
+        }
+        if (payload.width !== viewportWidth) {
+          issues.push(
+            `Browser check [${scheme}@${String(viewportWidth)}px]: measured width ${String(payload.width)}px.`
+          )
         }
         if (payload.scheme !== scheme) {
           issues.push(

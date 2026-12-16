@@ -33,6 +33,8 @@ const SCHEMA_OVERVIEW = {
   document: {
     title: "string (required)",
     subtitle: "string (optional)",
+    context:
+      "Optional { source, date, conclusion, limits } (nonblank strings). Use the title for the question.",
     style: "nova | vega | maia (optional, default: nova)",
     mode: "t3 | standalone (optional, default: t3)",
     blocks: "Array<VisualBlock> (required)"
@@ -61,7 +63,7 @@ const SCHEMA_OVERVIEW = {
     {
       tag: "Playground",
       description:
-        "Interactive parameter playground with Range/Toggle/Select controls, formula outputs, and linked chart"
+        'Range, Toggle and Select (display: "radio" for visible choices), formula outputs, optional feedback [{ when, text }] and linked chart'
     },
     {
       tag: "Compare",

@@ -1,4 +1,5 @@
 import * as Html from "effect/ui/html/Html"
+import { Collapsible } from "effect/ui/kit"
 import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
@@ -24,11 +25,13 @@ const VisualAppPropsSchema = Schema.Struct({
 })
 
 const VisualAppModelSchema = Schema.Struct({
+  appearance: Schema.Boolean,
   style: ThemeStyleSchema,
   colorScheme: ColorSchemeSchema
 })
 
 const VisualAppMessage = UiSchema.TaggedEnum({
+  ToggledAppearance: { open: Schema.Boolean },
   SetStyle: { style: ThemeStyleSchema },
   SetColorScheme: { colorScheme: ColorSchemeSchema }
 })
@@ -81,16 +84,19 @@ const VisualAppDef = Html.component({
 
 export const VisualApp = VisualAppDef.make({
   init: ($) => ({
+    appearance: false,
     style: $.props.doc.style ?? "nova",
     colorScheme: "auto"
   }),
   update: {
+    ToggledAppearance: ($, { open }) => $.evolve({ appearance: open }),
     SetStyle: ($, { style }) => $.evolve({ style }),
     SetColorScheme: ($, { colorScheme }) => $.evolve({ colorScheme })
   },
   view: (h, model) => {
     const { doc } = h.props
     const isStandalone = doc.mode === "standalone"
+    const { context } = doc
 
     return h.div
       .class("ev-root")
@@ -105,39 +111,81 @@ export const VisualApp = VisualAppDef.make({
           : {})
       })
       .children(
-        isStandalone &&
-          h.div.class("ev-standalone-bar").children(
-            h.div.class("ev-seg").children(
-              ...COLOR_SCHEMES.map((scheme) =>
-                h.button
-                  .class("ev-btn")
-                  .attr("type", "button")
-                  .attr(
-                    "aria-pressed",
-                    model.colorScheme === scheme.id ? "true" : "false"
-                  )
-                  .on(
-                    "click",
-                    VisualAppMessage.SetColorScheme({ colorScheme: scheme.id })
-                  )
-                  .children(scheme.label)
-              )
+        (isStandalone || context !== undefined) &&
+          h.header
+            .class("ev-intro")
+            .children(
+              h.h1.class("ev-title").children(doc.title),
+              context !== undefined &&
+                h.p.class("ev-finding").children(context.conclusion),
+              doc.subtitle !== undefined &&
+                h.p.class("ev-sub").children(doc.subtitle)
             ),
-            h.div.class("ev-seg").children(
-              ...STYLE_PRESETS.map((preset) =>
-                h.button
-                  .class("ev-btn")
-                  .attr("type", "button")
-                  .attr(
-                    "aria-pressed",
-                    model.style === preset.id ? "true" : "false"
-                  )
-                  .on("click", VisualAppMessage.SetStyle({ style: preset.id }))
-                  .children(preset.label)
+        ...doc.blocks.map((block, index) => renderBlock(h, block, index)),
+        context !== undefined &&
+          h.footer
+            .class("ev-context")
+            .children(
+              h.p
+                .class("ev-sub")
+                .children(`Source: ${context.source} · ${context.date}`),
+              h.p.class("ev-sub").children(`Limits: ${context.limits}`)
+            ),
+        isStandalone &&
+          Collapsible(h, {
+            props: { open: model.appearance },
+            onEmit: {
+              Toggled: ({ open }) =>
+                VisualAppMessage.ToggledAppearance({ open }),
+              Settled: () => undefined
+            },
+            view: (c) =>
+              c.root(h.div.class("ev-appearance")).children(
+                c.trigger(h.button.class("ev-action")).children("Appearance"),
+                c.panel(h.div.class("ev-standalone-bar"))?.children(
+                  h.div
+                    .class("ev-seg")
+                    .attrs({ role: "group", "aria-label": "Colour scheme" })
+                    .children(
+                      ...COLOR_SCHEMES.map((scheme) =>
+                        h.button
+                          .class("ev-btn")
+                          .attr("type", "button")
+                          .attr(
+                            "aria-pressed",
+                            model.colorScheme === scheme.id ? "true" : "false"
+                          )
+                          .on(
+                            "click",
+                            VisualAppMessage.SetColorScheme({
+                              colorScheme: scheme.id
+                            })
+                          )
+                          .children(scheme.label)
+                      )
+                    ),
+                  h.div
+                    .class("ev-seg")
+                    .attrs({ role: "group", "aria-label": "Palette" })
+                    .children(
+                      ...STYLE_PRESETS.map((preset) =>
+                        h.button
+                          .class("ev-btn")
+                          .attr("type", "button")
+                          .attr(
+                            "aria-pressed",
+                            model.style === preset.id ? "true" : "false"
+                          )
+                          .on(
+                            "click",
+                            VisualAppMessage.SetStyle({ style: preset.id })
+                          )
+                          .children(preset.label)
+                      )
+                    )
+                )
               )
-            )
-          ),
-        ...doc.blocks.map((block, index) => renderBlock(h, block, index))
+          })
       )
   }
 })

@@ -201,6 +201,63 @@ describe("compileVisualDocument end-to-end", () => {
     expect(checkStaticHtml(result.html)).toEqual([])
   })
 
+  test("one source produces two offline views with the same evidence", async () => {
+    const context = {
+      source: "Sample <A> & <B>",
+      date: "March 2026",
+      conclusion: "The last stop has the longest wait.",
+      limits: "One route, one day."
+    }
+    const input = {
+      title: "Where was the longest wait?",
+      context,
+      blocks: [
+        PanelBlockSchema.make({
+          title: "Stops",
+          paragraphs: ["A: 5 min", "B: 8 min"]
+        })
+      ]
+    }
+    const inline = await Effect.runPromise(compileVisualDocument(input))
+    const file = await Effect.runPromise(
+      compileVisualDocument(input, { mode: "standalone" })
+    )
+    expect(file.doc).toEqual({ ...inline.doc, mode: "standalone" })
+    for (const result of [inline, file]) {
+      expect(result.doc.context).toEqual(context)
+      expect(result.html.match(/data:font\/woff2;base64,d09GMg/g)).toHaveLength(
+        2
+      )
+      expect(
+        result.html.match(/SIL OPEN FONT LICENSE Version 1\.1/g)
+      ).toHaveLength(2)
+      expect(result.html).toContain("font-family: 'Geist Mono'")
+      expect(result.html).not.toContain(context.source)
+      expect(checkStaticHtml(result.html)).toEqual([])
+    }
+    expect(inline.warnings).toEqual([])
+    const blankQuestion = await Effect.runPromiseExit(
+      compileVisualDocument({ ...input, title: " " })
+    )
+    const blankOverride = await Effect.runPromiseExit(
+      compileVisualDocument(input, { title: " " })
+    )
+    expect([blankQuestion._tag, blankOverride._tag]).toEqual([
+      "Failure",
+      "Failure"
+    ])
+    for (const incomplete of [
+      { source: "A" },
+      { ...context, date: " " },
+      { ...context, unknown: "B" }
+    ]) {
+      const result = await Effect.runPromiseExit(
+        compileVisualDocument({ ...input, context: incomplete })
+      )
+      expect(result._tag).toBe("Failure")
+    }
+  })
+
   test("computeGraphLayout shifts cyclic back edges and wide labels into positive bounds", () => {
     const layout = computeGraphLayout(
       [
