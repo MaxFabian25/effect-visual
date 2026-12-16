@@ -433,29 +433,38 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     issues.push('horizontal overflow: scrollWidth=' + document.documentElement.scrollWidth + ' > innerWidth=' + window.innerWidth);
   }
 
-  // Page scrolling is expected. Comparing two marks should not require scrolling
-  // a nested viewport. Check both axes of each such viewport separately.
+  // Expand the viewport vertically for normal document scrolling. Let the browser
+  // intersect with nested clips, including transforms and clip-path, in one space.
+  const evidenceSelector = 'svg text, svg rect, svg circle, svg path, svg line[stroke-dasharray], .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span, .ev-bar-row line';
+  const charts = Array.from(document.querySelectorAll('.ev-chart-box'));
+  const byChart = charts.map(chart => Array.from(chart.querySelectorAll(evidenceSelector)));
+  const evidence = byChart.flat();
+  const geometry = new Map();
+  if (evidence.length) {
+    await new Promise(resolve => {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) geometry.set(entry.target, entry);
+        observer.disconnect();
+        resolve();
+      }, { rootMargin: (document.documentElement.scrollHeight + innerHeight) + 'px 0px' });
+      for (const el of evidence) observer.observe(el);
+    });
+  }
   const fits = (el) => {
-    const r = el.getBoundingClientRect();
+    const entry = geometry.get(el);
+    if (!entry?.isIntersecting) return false;
+    const r = entry.boundingClientRect;
+    const visible = entry.intersectionRect;
+    if (visible.width + 0.5 < r.width || visible.height + 0.5 < r.height) return false;
     const stroke = el.localName === 'line' || el.localName === 'path';
     if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
         (!stroke && (r.width <= 0 || r.height <= 0)) ||
         (el.localName === 'line' && r.width === 0 && r.height === 0) ||
         r.left < -0.5 || r.right > innerWidth + 0.5) return false;
     if (el instanceof HTMLElement && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) return false;
-    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-      const style = getComputedStyle(p);
-      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
-      const box = p.getBoundingClientRect();
-      const left = box.left + p.clientLeft;
-      const top = box.top + p.clientTop;
-      if (style.overflowX !== 'visible' && (r.left < left - 0.5 || r.right > left + p.clientWidth + 0.5)) return false;
-      if (style.overflowY !== 'visible' && (r.top < top - 0.5 || r.bottom > top + p.clientHeight + 0.5)) return false;
-    }
     return true;
   };
 
-  const charts = Array.from(document.querySelectorAll('.ev-chart-box'));
   const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
@@ -524,10 +533,9 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     }
     if (points && chart.querySelectorAll('circle').length < block.series.reduce((count, s) => count + Math.min(s.values.length, block.categories.length), 0)) report('missing data point');
   }
-  for (const chart of charts) {
+  for (const [index, chart] of charts.entries()) {
     const name = chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
-    const evidence = chart.querySelectorAll('svg text, svg rect, svg circle, svg path, svg line[stroke-dasharray], .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span, .ev-bar-row line');
-    const clipped = Array.from(evidence).filter((el) => !fits(el));
+    const clipped = byChart[index].filter((el) => !fits(el));
     if (clipped.length) {
       const samples = clipped.slice(0, 9).map((el) => {
         const label = el.textContent.trim() || el.closest('[data-category]')?.getAttribute('data-category') || el.closest('g[tabindex]')?.lastElementChild?.textContent;
@@ -549,6 +557,11 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         }
       }
     }
+  }
+
+  const codeBlocks = Array.from(document.querySelectorAll('.ev-code code'));
+  if (codeBlocks.some(el => !/^["']?Geist Mono["']?(,|$)/.test(getComputedStyle(el).fontFamily))) {
+    issues.push('Code should use Geist Mono.');
   }
 
   const probeCanvas = document.createElement('canvas');

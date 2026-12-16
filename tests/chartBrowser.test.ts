@@ -7,8 +7,11 @@ import { compileVisualDocument } from "../src/compiler/build.js"
 import { checkHtmlFile } from "../src/compiler/check.js"
 import {
   ChartBlockSchema,
+  PanelBlockSchema,
   PlaygroundBlockSchema,
-  PlaygroundToggleControlSchema
+  PlaygroundRangeControlSchema,
+  PlaygroundToggleControlSchema,
+  StepperBlockSchema
 } from "../src/schema/blocks.js"
 
 const chart = {
@@ -134,6 +137,24 @@ test.skipIf(Bun.which("agent-browser") === null)(
           (s) => s.includes("728px") || s.includes("horizontal overflow")
         )
       ).toEqual([])
+      const clipped = await audit(
+        styled(`
+          @media (max-width: 400px) {
+            .ev-panel:nth-of-type(-n+2) .ev-chart-box { clip-path: inset(0 25% 0 0); }
+            .ev-panel:nth-of-type(3) .ev-chart-box {
+              transform-origin: top left; transform: scale(.9); overflow: hidden;
+            }
+            .ev-paired { width: 110%; }
+          }
+        `)
+      )
+      for (const label of ["Original hours", "Revised hours", "Both plans"]) {
+        expect(
+          clipped.filter((s) => s.includes('Chart "' + label + '": clipped')),
+          clipped.join("\n")
+        ).toHaveLength(2)
+      }
+      expect(clipped.filter((s) => !s.includes("390px"))).toEqual([])
       const missing = await audit(
         html.replace(
           "</body>",
@@ -167,6 +188,48 @@ test.skipIf(Bun.which("agent-browser") === null)(
         ).toHaveLength(4)
       }
       expect(await audit(styled(".ev-table { width: 1200px; }"))).toEqual([])
+      const inline = await Effect.runPromise(
+        compileVisualDocument({
+          mode: "t3",
+          title: "Can the delay fit?",
+          blocks: [
+            PlaygroundBlockSchema.make({
+              title: "Set a delay",
+              controls: [
+                PlaygroundRangeControlSchema.make({
+                  id: "delay",
+                  label: "Delay",
+                  min: 0,
+                  max: 400,
+                  value: 200,
+                  unit: "ms"
+                })
+              ],
+              outputs: [{ id: "twice", label: "Double", expr: "2 * delay" }]
+            }),
+            PanelBlockSchema.make({ title: "Rule", code: "2 * delay" }),
+            StepperBlockSchema.make({
+              title: "Trace",
+              steps: [
+                {
+                  id: "result",
+                  label: "Result",
+                  summary: "Double the delay.",
+                  code: "400 ms"
+                }
+              ]
+            })
+          ]
+        })
+      )
+      expect(await audit(inline.html)).toEqual([])
+      const wrongFace = inline.html.replace(
+        "</style>",
+        ".ev-code code { font-family: monospace }</style>"
+      )
+      expect(
+        (await audit(wrongFace)).filter((s) => s.includes("Geist Mono"))
+      ).toHaveLength(4)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

@@ -455,7 +455,10 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
 }
 @media (forced-colors: active) { .ev-toggle[aria-pressed="true"]::before { border: 6px solid ButtonText; } }
 .ev-field-label strong { font-family: var(--ev-font-mono); font-weight: 500; color: var(--ev-fg); font-variant-numeric: tabular-nums; }
-.ev-root input[type="range"] { width: 100%; accent-color: var(--ev-accent); cursor: pointer; }
+.ev-root input[type="range"] {
+  align-self: stretch; min-width: 0; min-height: 44px; margin: 0 4px;
+  accent-color: var(--ev-accent); cursor: pointer;
+}
 .ev-select, .ev-search {
   min-width: 0; min-height: 44px; border: 1px solid var(--ev-border-strong);
   background: var(--ev-code-bg); color: var(--ev-fg);
@@ -548,6 +551,7 @@ details.ev-fold > summary {
   font-family: var(--ev-font-mono); font-size: 12.5px; line-height: 1.55;
   color: var(--ev-fg); overflow-x: auto;
 }
+.ev-code code { font-family: inherit; }
 
 .ev-wb-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
