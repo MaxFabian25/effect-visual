@@ -3,6 +3,8 @@ import { VISUAL_PRESETS } from "effect-ui-extra/presets"
 import { auditThemeContrast, themeContrastPairs } from "effect-ui-extra/theme"
 import type { ContrastFailure } from "effect-ui-extra/theme"
 import type { ThemeStyle } from "../schema/common.js"
+import { analysisStyles } from "./analysis.js"
+import { sceneStyles } from "./scenes.js"
 
 const STYLES: ReadonlyArray<ThemeStyle> = ["nova", "vega", "maia"]
 
@@ -412,6 +414,9 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
   min-width: 0; gap: 6px 20px; align-items: end; margin-block-end: 18px;
 }
 .ev-choice-field { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+@container (min-width: 611px) {
+  .ev-controls:has(.ev-choice-field + .ev-choice-field) .ev-field-label { flex-basis: 100%; }
+}
 .ev-choice-field .ev-field-label { color: var(--ev-fg); font-weight: 500; }
 .ev-choices, .ev-steps { display: flex; flex-wrap: wrap; }
 .ev-choices button, .ev-steps button { border-block-end: 1px solid var(--ev-border-strong); }
@@ -467,6 +472,32 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
 }
 .ev-search { width: min(100%, 20rem); }
 .ev-search::placeholder { color: var(--ev-fg-muted); }
+.ev-rates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20%, 2fr) auto auto; margin-block: 14px; gap: 8px 18px; }
+.ev-rate { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; font-variant-numeric: tabular-nums; }
+.ev-rate > :nth-child(n+3) { text-align: end; font: 14px var(--ev-font-mono); }
+.ev-rate > strong:first-child { font-weight: 500; }
+.ev-rate-rail { background: var(--ev-hairline); }
+.ev-rate-rail span { display: block; height: 7px; background: var(--ev-accent); }
+@container (max-width: 500px) {
+  .ev-rates { grid-template-columns: 1fr auto auto; gap: 10px 8px; }
+  .ev-rate-rail { grid-column: 1/-1; grid-row: 2; }
+  .ev-rate { row-gap: 4px; }
+}
+.ev-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 20px; }
+.ev-design { display: flex; flex-direction: column; background: transparent; color: inherit; border: 0; border-top: 2px solid var(--ev-hairline); padding: 10px 2px; text-align: start; font: inherit; cursor: pointer; }
+.ev-design[aria-pressed=true] { border-color: var(--ev-accent); }
+.ev-design-name, .ev-design-editor { font-weight: 500; font-size: 14px; color: var(--ev-fg-muted); }
+.ev-design[aria-pressed=true] .ev-design-name { color: var(--ev-accent-text); }
+.ev-mock { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin-top: 18px; }
+.ev-mock-inline { flex-direction: row; align-items: center; justify-content: space-between; }
+.ev-mock > * { min-width: 0; }
+.ev-mock strong { display: block; margin-bottom: 4px; font-size: 18px; line-height: 1.25; }
+.ev-mock-action { flex: 0 0 auto; max-width: 100%; padding: 9px 14px; border: 1px solid currentColor; font-weight: 500; }
+.ev-mock-inline .ev-mock-action { max-width: 42%; }
+.ev-mock-solid { background: var(--ev-fg); color: var(--ev-bg-standalone); border-color: var(--ev-fg); }
+.ev-scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-block-start: 8px; }
+.ev-scenario span { color: var(--ev-fg-muted); font-size: 14px; }
+.ev-scenario textarea { width: 100%; background: transparent; padding: 8px; font: inherit; color: inherit; border: 1px solid var(--ev-border-strong); }
 .ev-result { padding-block: 14px; border-block-start: 1px solid var(--ev-fg); }
 .ev-result p { margin: 6px 0 0; max-width: 64ch; text-wrap: pretty; }
 .ev-kpis { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; }
@@ -606,10 +637,12 @@ tr.ev-diff-comment td {
 .ev-review-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ev-fg-muted); cursor: pointer; }
 .ev-review-check input { accent-color: var(--ev-accent); }
 
+${analysisStyles}
+${sceneStyles}
 @media print {
   :root, .ev-root { color-scheme: light !important; }
   body[data-mode="standalone"] { padding: 0; background: white; font-size: 11pt; }
-  .ev-appearance, .ev-chart-readout select, .ev-step-nav, .ev-trial-head .ev-action { display: none; }
+  .ev-appearance, .ev-chart-readout select, .ev-step-nav, .ev-trial-head .ev-action, .ev-scenario { display: none; }
   .ev-chart-box, .ev-controls, .ev-bar-row { break-inside: avoid; }
   .ev-root { print-color-adjust: exact; }
 }

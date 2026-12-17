@@ -1,4 +1,20 @@
+import { BigDecimal, DateTime, Option } from "effect"
 import * as Schema from "effect/Schema"
+import * as Match from "effect/Match"
+import * as Predicate from "effect/Predicate"
+import {
+  ConnectedBlockSchema,
+  LinkedBlockSchema,
+  RequestsBlockSchema,
+  ScatterBlockSchema
+} from "./analysis.js"
+import { RatesBlockSchema, VariantsBlockSchema } from "./comparisons.js"
+import {
+  FlowBlockSchema,
+  IllustrationBlockSchema,
+  MapBlockSchema,
+  SimulationBlockSchema
+} from "./scenes.js"
 import {
   BadgeSchema,
   CalloutSchema,
@@ -116,7 +132,7 @@ export type ChartType = typeof ChartTypeSchema.Type
 
 export const ChartSeriesSchema = Schema.Struct({
   name: Schema.String,
-  values: Schema.Array(Schema.Finite)
+  values: Schema.Array(Schema.NullOr(Schema.Finite))
 })
 export type ChartSeries = typeof ChartSeriesSchema.Type
 
@@ -126,17 +142,85 @@ export const ChartReferenceLineSchema = Schema.Struct({
 })
 export type ChartReferenceLine = typeof ChartReferenceLineSchema.Type
 
-export const ChartBlockSchema = Schema.TaggedStruct("Chart", {
-  title: Schema.String,
-  subtitle: Schema.optional(Schema.String),
+const chartAxes = {
   ariaLabel: Schema.String,
   chartType: ChartTypeSchema,
   unit: Schema.optional(Schema.String),
-  categories: Schema.Array(Schema.String),
+  xScale: Schema.optional(Schema.Literal("time")),
+  categories: Schema.Array(Schema.String)
+}
+
+export const PlaygroundChartSeriesSchema = Schema.Struct({
+  name: Schema.String,
+  values: Schema.Array(
+    Schema.Union([Schema.Finite, Schema.String, Schema.Null])
+  )
+})
+export type PlaygroundChartSeries = typeof PlaygroundChartSeriesSchema.Type
+
+const linkedChart = Schema.Struct({
+  ...chartAxes,
+  series: Schema.Array(PlaygroundChartSeriesSchema),
+  referenceLine: Schema.optional(
+    Schema.Struct({
+      value: Schema.Union([Schema.Finite, Schema.String]),
+      label: Schema.optional(Schema.String)
+    })
+  )
+})
+
+const chartData = Schema.makeFilter<typeof linkedChart.Type>(
+  ({ chartType, xScale, categories, series }) => {
+    if (series.some((s) => s.values.length > categories.length)) {
+      return "Every chart value needs a category"
+    }
+    if (
+      chartType === "waterfall" &&
+      (series.length !== 1 ||
+        series[0]?.values.length !== categories.length ||
+        series[0].values.includes(null))
+    ) {
+      return "A waterfall needs one series with a value at every step"
+    }
+    if (xScale === "time") {
+      if (
+        chartType !== "line" &&
+        chartType !== "area" &&
+        chartType !== "sparkline"
+      ) {
+        return "Time scales require a line, area or sparkline chart"
+      }
+      if (categories.length === 0) return "A time scale needs a date"
+      for (const [i, label] of categories.entries()) {
+        const date = DateTime.make(label)
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/u.test(label) ||
+          Option.isNone(date) ||
+          DateTime.formatIsoDateUtc(date.value) !== label ||
+          label <= (categories[i - 1] ?? "")
+        ) {
+          return {
+            path: ["categories", i],
+            issue: "Use valid, strictly increasing YYYY-MM-DD dates"
+          }
+        }
+      }
+    }
+    return undefined
+  }
+)
+
+export const PlaygroundLinkedChartSchema = linkedChart.check(chartData)
+export type PlaygroundLinkedChart = typeof PlaygroundLinkedChartSchema.Type
+
+export const ChartBlockSchema = Schema.TaggedStruct("Chart", {
+  title: Schema.String,
+  subtitle: Schema.optional(Schema.String),
+  ...chartAxes,
   series: Schema.Array(ChartSeriesSchema),
   referenceLine: Schema.optional(ChartReferenceLineSchema),
   source: Schema.optional(Schema.String)
-})
+}).check(chartData)
 export type ChartBlock = typeof ChartBlockSchema.Type
 
 /* ---------- 5. PLAYGROUND ---------- */
@@ -195,42 +279,111 @@ export const PlaygroundOutputSchema = Schema.Struct({
   expr: Schema.String,
   unit: Schema.optional(Schema.String),
   format: Schema.optional(Schema.Literals(["number", "percent", "delta"])),
+  higherIsBetter: Schema.optional(Schema.Boolean),
   note: Schema.optional(Schema.String)
 })
 export type PlaygroundOutput = typeof PlaygroundOutputSchema.Type
 
-export const PlaygroundChartSeriesSchema = Schema.Struct({
-  name: Schema.String,
-  values: Schema.Array(Schema.Union([Schema.Finite, Schema.String]))
+const formula = Schema.Union([Schema.Finite, Schema.NonEmptyString])
+export const PlaygroundDecisionSchema = Schema.Struct({
+  cost: formula,
+  costUnit: Schema.NonEmptyString,
+  budget: Schema.Finite,
+  result: formula,
+  resultUnit: Schema.NonEmptyString,
+  target: Schema.Finite,
+  assumption: Schema.optional(Schema.String)
 })
-export type PlaygroundChartSeries = typeof PlaygroundChartSeriesSchema.Type
-
-export const PlaygroundLinkedChartSchema = Schema.Struct({
-  ariaLabel: Schema.String,
-  chartType: ChartTypeSchema,
-  unit: Schema.optional(Schema.String),
-  categories: Schema.Array(Schema.String),
-  series: Schema.Array(PlaygroundChartSeriesSchema),
-  referenceLine: Schema.optional(
-    Schema.Struct({
-      value: Schema.Union([Schema.Finite, Schema.String]),
-      label: Schema.optional(Schema.String)
-    })
-  )
-})
-export type PlaygroundLinkedChart = typeof PlaygroundLinkedChartSchema.Type
+export type PlaygroundDecision = typeof PlaygroundDecisionSchema.Type
 
 export const PlaygroundBlockSchema = Schema.TaggedStruct("Playground", {
   title: Schema.String,
   subtitle: Schema.optional(Schema.String),
   controls: Schema.Array(PlaygroundControlSchema),
   presets: Schema.optional(Schema.Array(PlaygroundPresetSchema)),
+  decision: Schema.optional(PlaygroundDecisionSchema),
   outputs: Schema.Array(PlaygroundOutputSchema),
   feedback: Schema.optionalKey(
     Schema.Array(Schema.Struct({ when: Schema.String, text: Schema.String }))
   ),
   chart: Schema.optional(PlaygroundLinkedChartSchema)
-})
+}).check(
+  Schema.makeFilter(({ controls, outputs, presets, decision }) => {
+    if (!decision) return true
+    if (!presets || presets.length < 2)
+      return "A decision needs at least two presets."
+    const ids = [...controls, ...outputs].map(({ id }) => id)
+    if (
+      new Set(ids).size !== ids.length ||
+      new Set(presets.map((p) => p.label)).size !== presets.length
+    )
+      return "Give each control and output its own id and each preset its own name."
+    const keys = Object.keys(presets[0]?.values ?? {})
+    if (
+      !keys.length ||
+      presets.some(
+        (p) =>
+          Object.keys(p.values).length !== keys.length ||
+          keys.some((k) => !Object.hasOwn(p.values, k))
+      )
+    )
+      return "Give every decision preset the same set of controls."
+    if (
+      decision.assumption !== undefined &&
+      (keys.includes(decision.assumption) ||
+        !controls.some(
+          (c) => Predicate.isTagged(c, "Select") && c.id === decision.assumption
+        ))
+    )
+      return "Use a Select outside the presets for the changing assumption."
+    if (keys.some((key) => !controls.some((c) => c.id === key)))
+      return "Each preset key must name a control."
+    for (const control of controls) {
+      const values = keys.includes(control.id)
+        ? presets.map((p) => p.values[control.id])
+        : []
+      const valid = Match.value(control).pipe(
+        Match.tagsExhaustive({
+          Toggle: () => values.every((value) => typeof value === "boolean"),
+          Select: ({ id, options, value }) => {
+            const choices = options.map((o) => o.value)
+            return (
+              choices.length >= (id === decision.assumption ? 2 : 1) &&
+              new Set(choices.map(String)).size === choices.length &&
+              (value === undefined || choices.includes(value)) &&
+              values.every(
+                (v) =>
+                  v !== undefined &&
+                  typeof v !== "boolean" &&
+                  choices.includes(v)
+              )
+            )
+          },
+          Range: ({ value, min, max, step = 1 }) =>
+            step > 0 &&
+            [value, ...values].every(
+              (v) =>
+                typeof v === "number" &&
+                v >= min &&
+                v <= max &&
+                BigDecimal.isZero(
+                  BigDecimal.remainderUnsafe(
+                    BigDecimal.subtract(
+                      BigDecimal.fromNumberUnsafe(v),
+                      BigDecimal.fromNumberUnsafe(min)
+                    ),
+                    BigDecimal.fromNumberUnsafe(step)
+                  )
+                )
+            )
+        })
+      )
+      if (!valid)
+        return `Use distinct, selectable values for ${control.id} and its presets.`
+    }
+    return true
+  })
+)
 export type PlaygroundBlock = typeof PlaygroundBlockSchema.Type
 
 /* ---------- 6. COMPARE ---------- */
@@ -239,8 +392,16 @@ export const CompareRowSchema = Schema.Struct({
   before: Schema.Union([Schema.Finite, Schema.String]),
   after: Schema.Union([Schema.Finite, Schema.String]),
   unit: Schema.optional(Schema.String),
+  showRelativeChange: Schema.optional(Schema.Boolean),
   higherIsBetter: Schema.optional(Schema.Boolean)
-})
+}).check(
+  Schema.makeFilter(({ before, after, showRelativeChange }) =>
+    showRelativeChange &&
+    (typeof before !== "number" || typeof after !== "number")
+      ? "Relative change needs numeric before and after values"
+      : undefined
+  )
+)
 export type CompareRow = typeof CompareRowSchema.Type
 
 export const CompareBlockSchema = Schema.TaggedStruct("Compare", {
@@ -331,6 +492,16 @@ export const VisualBlockSchema = Schema.Union([
   SequenceBlockSchema,
   FsmBlockSchema,
   ChartBlockSchema,
+  RatesBlockSchema,
+  ScatterBlockSchema,
+  ConnectedBlockSchema,
+  RequestsBlockSchema,
+  LinkedBlockSchema,
+  IllustrationBlockSchema,
+  FlowBlockSchema,
+  MapBlockSchema,
+  SimulationBlockSchema,
+  VariantsBlockSchema,
   PlaygroundBlockSchema,
   CompareBlockSchema,
   StepperBlockSchema,

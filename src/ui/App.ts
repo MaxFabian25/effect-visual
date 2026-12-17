@@ -8,6 +8,16 @@ import type { VisualBlock } from "../schema/blocks.js"
 import { ThemeStyleSchema } from "../schema/common.js"
 import type { ThemeStyle } from "../schema/common.js"
 import { ChartView } from "./ChartView.js"
+import { renderRates } from "./RatesView.js"
+import { ScatterView } from "./ScatterView.js"
+import { RequestsView } from "./RequestsView.js"
+import { ConnectedView } from "./ConnectedView.js"
+import { LinkedView } from "./LinkedView.js"
+import { IllustrationView } from "./IllustrationView.js"
+import { FlowView } from "./FlowView.js"
+import { MapView } from "./MapView.js"
+import { SimulationView } from "./SimulationView.js"
+import { VariantsView } from "./VariantsView.js"
 import { CompareView } from "./CompareView.js"
 import { FsmView } from "./FsmView.js"
 import { GraphView } from "./GraphView.js"
@@ -48,11 +58,31 @@ const renderBlock = (
       Sequence: (b) => SequenceView(h, { key, props: { block: b } }),
       Fsm: (b) => FsmView(h, { key, props: { block: b } }),
       Chart: (b) => ChartView(h, { key, props: { block: b } }),
+      Rates: (b) => renderRates(h, b),
+      Scatter: (b) => ScatterView(h, { key, props: { block: b } }),
+      Requests: (b) => RequestsView(h, { key, props: { block: b } }),
+      Connected: (b) => ConnectedView(h, { key, props: { block: b } }),
+      Linked: (b) => LinkedView(h, { key, props: { block: b } }),
+      Illustration: (b) =>
+        !import.meta.env.EV_OMIT_SCENES &&
+        IllustrationView(h, { key, props: { block: b } }),
+      Flow: (b) =>
+        !import.meta.env.EV_OMIT_SCENES &&
+        FlowView(h, { key, props: { block: b } }),
+      Map: (b) =>
+        !import.meta.env.EV_OMIT_SCENES &&
+        MapView(h, { key, props: { block: b } }),
+      Simulation: (b) =>
+        !import.meta.env.EV_OMIT_SCENES &&
+        SimulationView(h, { key, props: { block: b } }),
+      Variants: (b) => VariantsView(h, { key, props: { block: b } }),
       Playground: (b) => PlaygroundView(h, { key, props: { block: b } }),
       Compare: (b) => CompareView(h, { key, props: { block: b } }),
       Stepper: (b) => StepperView(h, { key, props: { block: b } }),
       Panel: (b) => renderPanelBlock(h, b),
-      PrWorkbench: (b) => PrWorkbenchView(h, { key, props: { block: b } })
+      PrWorkbench: (b) =>
+        !import.meta.env.EV_OMIT_WORKBENCH &&
+        PrWorkbenchView(h, { key, props: { block: b } })
     })
   )
 }

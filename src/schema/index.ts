@@ -6,6 +6,9 @@ import { RenderModeSchema, ThemeStyleSchema } from "./common.js"
 
 export * from "./common.js"
 export * from "./blocks.js"
+export * from "./analysis.js"
+export * from "./comparisons.js"
+export * from "./scenes.js"
 
 const ContextText = Schema.String.check(Schema.isPattern(/\S/u))
 

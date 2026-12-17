@@ -421,6 +421,7 @@ const runAgentBrowser = (
   )
 
 const BROWSER_AUDIT_SCRIPT = `(async () => {
+  const inspect = async () => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
@@ -435,8 +436,12 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
 
   // Expand the viewport vertically for normal document scrolling. Let the browser
   // intersect with nested clips, including transforms and clip-path, in one space.
-  const evidenceSelector = 'svg text, svg rect, svg circle, svg path, svg line[stroke-dasharray], .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span, .ev-bar-row line';
-  const charts = Array.from(document.querySelectorAll('.ev-chart-box'));
+  const evidenceSelector = 'svg text, svg rect, svg circle, svg path, svg line[stroke-dasharray], svg line[data-zero], .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span, .ev-bar-row line, .ev-scatter-point, .ev-range-reading';
+  const plots = Array.from(document.querySelectorAll('.ev-chart-box'));
+  const charts = [
+    ...plots,
+    ...document.querySelectorAll('.ev-analysis')
+  ];
   const byChart = charts.map(chart => Array.from(chart.querySelectorAll(evidenceSelector)));
   const evidence = byChart.flat();
   const geometry = new Map();
@@ -470,7 +475,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
   for (const [i, block] of expected.entries()) {
-    const chart = charts[i];
+    const chart = plots[i];
     const report = (what) => issues.push('Chart "' + block.ariaLabel + '": ' + what);
     if (!chart) {
       report('missing chart');
@@ -479,7 +484,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     const rows = chart.querySelectorAll('.ev-bar-row, svg g[data-category], svg g[tabindex]');
     const horizontal = chart.querySelector('.ev-bars');
     const grouped = ['bar', 'grouped', 'stacked', 'waterfall'].includes(block.chartType);
-    const points = block.chartType === 'line' || block.chartType === 'area';
+    const points = ['line', 'area', 'sparkline'].includes(block.chartType);
     const series = block.chartType === 'waterfall' ? block.series.slice(0, 1) : block.series;
     const directLabels = ['bar', 'grouped'].includes(block.chartType) &&
       block.categories.length <= 8 && series.length <= 2 && chart.querySelector('g[data-category]');
@@ -490,17 +495,30 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
       }
     }
     if (!horizontal && !grouped && !points) continue;
-    const axis = points ? chart.querySelectorAll('svg > text') : [];
+    const options = chart.querySelectorAll('select option:not([value="-1"])');
     const table = chart.parentElement.querySelectorAll('.ev-table tbody tr');
+    const positions = new Map();
     for (const [idx, label] of block.categories.entries()) {
       const row = rows[idx];
-      const text = points ? axis[idx] : horizontal
+      const text = points ? options[idx] : horizontal
         ? row?.querySelector('.ev-category') : row?.querySelector(':scope > text:last-child');
       if (text?.textContent !== label) {
         report('missing category "' + label + '" at position ' + (idx + 1));
         continue;
       }
-      if (points) continue;
+      if (points) {
+        const tick = chart.querySelector('svg > text[data-index="' + idx + '"]');
+        if (table[idx]?.querySelector('th')?.textContent !== label || (tick && tick.textContent !== label))
+          report('inconsistent category "' + label + '"');
+        for (const [j, s] of series.entries()) {
+          const point = chart.querySelector('circle[data-index="' + idx + '"][data-series="' + j + '"]');
+          if (s.values[idx] == null) {
+            if (point) report('unexpected point for missing "' + label + '" in "' + s.name + '"');
+          } else if (point?.dataset.category !== label) report('missing data point for "' + label + '" in "' + s.name + '"');
+          else positions.set(idx, Number(point.getAttribute('cx')));
+        }
+        continue;
+      }
       const cells = table[idx]?.querySelectorAll('td');
       if (horizontal) {
         const measures = row.querySelectorAll('.ev-measure');
@@ -511,19 +529,20 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
           if (!measures[j] || measures[j].textContent !== cells?.[j]?.textContent)
             report('missing or inconsistent value for "' + label + '" in "' + s.name + '"');
           const value = typeof s.values[idx] === 'string' ? Number(cells?.[j]?.dataset.value) : s.values[idx];
-          if (!lanes[j] || (value !== undefined && value !== 0 && !lanes[j].querySelector('rect')))
+          if (!lanes[j] || (value != null && value !== 0 && !lanes[j].querySelector('rect')))
             report('missing mark for "' + label + '" in "' + s.name + '"');
+          if (value == null && lanes[j]?.querySelector('rect')) report('mark for missing "' + label + '"');
           if (block.referenceLine && !lanes[j]?.querySelector('.ev-target'))
             report('missing reference for "' + label + '" in "' + s.name + '"');
         }
       } else {
-        if (row.querySelectorAll('rect').length < series.filter(s => idx < s.values.length).length)
+        if (row.querySelectorAll('rect, line[data-zero]').length !== series.filter(s => s.values[idx] != null).length)
           report('missing mark for "' + label + '"');
         if (directLabels) {
           const labels = row.querySelectorAll(':scope > g > text');
           let k = 0;
           for (const [j, s] of series.entries()) {
-            if (idx >= s.values.length) continue;
+            if (s.values[idx] == null) continue;
             if (!labels[k] || labels[k].textContent !== cells?.[j]?.textContent)
               report('missing or inconsistent value for "' + label + '" in "' + s.name + '"');
             k++;
@@ -531,10 +550,17 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         }
       }
     }
-    if (points && chart.querySelectorAll('circle').length < block.series.reduce((count, s) => count + Math.min(s.values.length, block.categories.length), 0)) report('missing data point');
+    if (block.xScale === 'time' && positions.size >= 2) {
+      const samples = Array.from(positions, ([idx, x]) => ({ time: Date.parse(block.categories[idx]), x }));
+      const first = samples[0];
+      const last = samples.at(-1);
+      const slope = (last.x - first.x) / (last.time - first.time);
+      if (!(slope > 0) || samples.some(({ time, x }) => Math.abs(x - first.x - slope * (time - first.time)) > 0.5))
+        report('horizontal spacing does not match elapsed time');
+    }
   }
   for (const [index, chart] of charts.entries()) {
-    const name = chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
+    const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
     const clipped = byChart[index].filter((el) => !fits(el));
     if (clipped.length) {
       const samples = clipped.slice(0, 9).map((el) => {
@@ -711,6 +737,30 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   }
 
   return { width: innerWidth, scheme: isDark ? 'dark' : 'light', issues, mountedHtml: root ? root.outerHTML : '' };
+  };
+  const start = await inspect();
+  let changed = false;
+  for (const panel of document.querySelectorAll('.ev-panel')) {
+    const button = panel.querySelector('.ev-choices [role=radio][aria-checked=false], .ev-controls .ev-toggle, .ev-design[aria-pressed=false], .ev-analysis button[aria-pressed=false]');
+    const input = panel.querySelector('.ev-controls input[type=range]');
+    const select = panel.querySelector('.ev-controls select, .ev-chart-readout select');
+    if (button) button.click();
+    else if (input) {
+      input.value = input.value === input.max ? input.min : input.max;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (select && select.options.length > 1) {
+      select.selectedIndex = (select.selectedIndex + 1) % select.options.length;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    } else continue;
+    changed = true;
+  }
+  if (changed) {
+    const trial = await inspect();
+    for (const issue of trial.issues) {
+      if (!start.issues.includes(issue)) start.issues.push('After interaction: ' + issue);
+    }
+  }
+  return start;
 })()`
 
 export const checkBrowserHtml = (
