@@ -72,12 +72,24 @@ export const escapeHtml = (text: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
 
-let cachedClientBundle: string | undefined
+const bundles = new Map<string, string>()
 
-const bundleClientEntry = (): Effect.Effect<string, CompileError> => {
-  if (cachedClientBundle !== undefined) {
-    return Effect.succeed(cachedClientBundle)
+const bundleClientEntry = (
+  doc: VisualDocument
+): Effect.Effect<string, CompileError> => {
+  const tags = new Set(doc.blocks.map((block) => block._tag))
+  const scenes =
+    tags.has("Illustration") ||
+    tags.has("Flow") ||
+    tags.has("Map") ||
+    tags.has("Simulation")
+  const define = {
+    "import.meta.env.EV_OMIT_WORKBENCH": String(!tags.has("PrWorkbench")),
+    "import.meta.env.EV_OMIT_SCENES": String(!scenes)
   }
+  const key = JSON.stringify(define)
+  const cached = bundles.get(key)
+  if (cached !== undefined) return Effect.succeed(cached)
 
   return Effect.uninterruptible(
     Effect.tryPromise({
@@ -93,19 +105,26 @@ const bundleClientEntry = (): Effect.Effect<string, CompileError> => {
           format: "iife",
           minify: true,
           conditions: ["production"],
-          plugins: existsSync(directFuzzyPath)
-            ? [
-                {
-                  name: "direct-fuzzy-widget",
-                  setup(build) {
-                    build.onResolve(
-                      { filter: /^effect-ui-extra\/widgets$/ },
-                      () => ({ path: directFuzzyPath })
-                    )
-                  }
-                }
-              ]
-            : []
+          plugins: [
+            {
+              name: "document-views",
+              setup(build) {
+                const app = new Bun.Transpiler({ loader: "ts", define })
+                build.onLoad(
+                  { filter: /[/\\]ui[/\\]App\.ts$/ },
+                  async ({ path }) => ({
+                    contents: app.transformSync(await Bun.file(path).text()),
+                    loader: "ts"
+                  })
+                )
+                if (existsSync(directFuzzyPath))
+                  build.onResolve(
+                    { filter: /^effect-ui-extra\/widgets$/ },
+                    () => ({ path: directFuzzyPath })
+                  )
+              }
+            }
+          ]
         })
         if (!built.success) {
           const logLines = built.logs.map((entry) => entry.message).join("\n")
@@ -121,7 +140,7 @@ const bundleClientEntry = (): Effect.Effect<string, CompileError> => {
         }
         const js = await artifact.text()
         const safeJs = js.replace(/<\/script/gi, "<\\/script")
-        cachedClientBundle = safeJs
+        bundles.set(key, safeJs)
         return safeJs
       },
       catch: (error) =>
@@ -173,7 +192,7 @@ export const compileVisualDocument = (
       yield* embedFont("geist-mono", "Geist Mono"),
       generateVisualStylesheet()
     ].join("\n")
-    const safeBundle = yield* bundleClientEntry()
+    const safeBundle = yield* bundleClientEntry(doc)
     const safeJson = safeJsonForScript(doc)
 
     const html = [

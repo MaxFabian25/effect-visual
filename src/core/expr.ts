@@ -6,6 +6,10 @@ type Token =
 
 type MathFn = (args: ReadonlyArray<number>) => number
 
+const finite = (value: number) => (Number.isFinite(value) ? value : Number.NaN)
+const truthValue = (value: number) =>
+  Number.isNaN(value) ? Number.NaN : Number(value !== 0)
+
 const FUNCS: Record<string, MathFn> = {
   min: (args) => (args.length >= 1 ? Math.min(...args) : Number.NaN),
   max: (args) => (args.length >= 1 ? Math.max(...args) : Number.NaN),
@@ -234,11 +238,8 @@ class ExprParser {
     let left = this.parseAnd()
     while (this.matchOp("||")) {
       const right = this.parseAnd()
-      if (Number.isNaN(left) || Number.isNaN(right)) {
-        left = Number.NaN
-      } else {
-        left = left !== 0 || right !== 0 ? 1 : 0
-      }
+      if (Number.isNaN(left)) continue
+      left = left !== 0 ? 1 : truthValue(right)
     }
     return left
   }
@@ -247,11 +248,8 @@ class ExprParser {
     let left = this.parseEquality()
     while (this.matchOp("&&")) {
       const right = this.parseEquality()
-      if (Number.isNaN(left) || Number.isNaN(right)) {
-        left = Number.NaN
-      } else {
-        left = left !== 0 && right !== 0 ? 1 : 0
-      }
+      if (Number.isNaN(left)) continue
+      left = left === 0 ? 0 : truthValue(right)
     }
     return left
   }
@@ -335,7 +333,7 @@ class ExprParser {
         break
       }
     }
-    return left
+    return finite(left)
   }
 
   private parseMultiplicative(): number {
@@ -351,7 +349,7 @@ class ExprParser {
         break
       }
     }
-    return left
+    return finite(left)
   }
 
   private parseUnary(): number {
@@ -371,7 +369,7 @@ class ExprParser {
         const val = this.parseUnary()
         return Number.isNaN(val) ? Number.NaN : val === 0 ? 1 : 0
       }
-      return this.parsePower()
+      return finite(this.parsePower())
     } finally {
       this.depth -= 1
     }
@@ -430,7 +428,7 @@ export const evalExpr = (
   expr: string | number,
   vars: Readonly<Record<string, number | boolean | string>> = {}
 ): number => {
-  if (typeof expr === "number") return expr
+  if (typeof expr === "number") return finite(expr)
   if (typeof expr !== "string") return Number.NaN
   const tokens = tokenize(expr)
   if (tokens === null) return Number.NaN

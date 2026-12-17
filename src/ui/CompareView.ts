@@ -3,7 +3,13 @@ import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { CompareBlockSchema } from "../schema/blocks.js"
 import type { CompareRow } from "../schema/blocks.js"
-import { formatNumber, formatSignedDelta } from "./helpers.js"
+import {
+  deltaClass,
+  difference,
+  formatDifference,
+  formatMeasurement,
+  formatSignedDelta
+} from "./helpers.js"
 
 const CompareModeSchema = Schema.Literals(["side-by-side", "overlay"])
 const OverlaySideSchema = Schema.Literals(["before", "after"])
@@ -25,22 +31,29 @@ const CompareMessage = UiSchema.TaggedEnum({
 const formatCellValue = (
   value: number | string,
   unit: string | undefined
-): string => (typeof value === "number" ? formatNumber(value, unit) : value)
+): string =>
+  typeof value === "number" ? formatMeasurement(value, unit) : value
 
-const computeDelta = (
-  row: CompareRow
-): { readonly text: string; readonly cls: string | false } => {
-  if (typeof row.before === "number" && typeof row.after === "number") {
-    const diff = row.after - row.before
-    const text = formatSignedDelta(diff, row.unit)
-    if (diff === 0) return { text, cls: false }
-    const isGood = row.higherIsBetter === false ? diff < 0 : diff > 0
-    return { text, cls: isGood ? "ev-delta-pos" : "ev-delta-neg" }
+const relativeChange = (diff: number, before: number) => {
+  if (before === 0) return "Relative change undefined from zero"
+  if (before < 0) return "No growth rate for a negative baseline"
+  return `Relative change: ${formatSignedDelta((diff / before) * 100, "%")}`
+}
+
+const deltaCell = (h: Html.H<typeof CompareMessage.Type>, row: CompareRow) => {
+  if (typeof row.before !== "number" || typeof row.after !== "number") {
+    return h.td
+      .class("ev-num")
+      .children(row.before === row.after ? "—" : "Changed")
   }
-  if (row.before === row.after) {
-    return { text: "—", cls: false }
-  }
-  return { text: "Changed", cls: false }
+  const diff = difference(row.after, row.before)
+  return h.td
+    .class("ev-num", deltaClass(diff, row.higherIsBetter))
+    .children(
+      formatDifference(diff, row.unit),
+      row.showRelativeChange === true &&
+        h.div.class("ev-sub").children(relativeChange(diff, row.before))
+    )
 }
 
 const CompareDef = Html.component({
@@ -136,7 +149,7 @@ export const CompareView = CompareDef.make({
           ),
           h.tbody.children(
             ...block.rows.map((row) => {
-              const delta = computeDelta(row)
+              const delta = deltaCell(h, row)
               if (model.mode === "side-by-side") {
                 return h.tr.children(
                   h.td(row.label),
@@ -146,7 +159,7 @@ export const CompareView = CompareDef.make({
                   h.td
                     .class("ev-num")
                     .children(formatCellValue(row.after, row.unit)),
-                  h.td.class("ev-num", delta.cls).children(delta.text)
+                  delta
                 )
               }
               const activeVal =
@@ -156,7 +169,7 @@ export const CompareView = CompareDef.make({
                 h.td
                   .class("ev-num")
                   .children(formatCellValue(activeVal, row.unit)),
-                h.td.class("ev-num", delta.cls).children(delta.text)
+                delta
               )
             })
           )

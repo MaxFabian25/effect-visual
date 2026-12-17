@@ -4,9 +4,16 @@ import * as Mount from "effect/ui/Mount"
 import * as Html from "effect/ui/html/Html"
 import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
+import { trendAxis, trendSegments, trendTicks } from "../core/trend.js"
 import { ChartBlockSchema } from "../schema/blocks.js"
 import type { ChartBlock } from "../schema/blocks.js"
-import { formatNumber, formatSignedDelta } from "./helpers.js"
+import {
+  difference,
+  formatDifference,
+  formatMeasurement,
+  formatNumber
+} from "./helpers.js"
+import { ScenarioCopy } from "./ScenarioCopy.js"
 
 const CHART_COLORS: ReadonlyArray<string> = [
   "var(--ev-chart-1)",
@@ -22,6 +29,7 @@ const seriesColor = (index: number): string =>
 
 const ChartPropsSchema = Schema.Struct({
   block: ChartBlockSchema,
+  scenario: Schema.optional(Schema.String),
   embedded: Schema.optional(Schema.Boolean)
 })
 
@@ -93,17 +101,18 @@ const niceBounds = (
   }
 }
 
-const buildTicks = (
-  min: number,
-  max: number,
-  count: number
-): ReadonlyArray<number> => {
-  const ticks: Array<number> = []
-  const step = (max - min) / Math.max(1, count - 1)
-  for (let i = 0; i < count; i++) {
-    ticks.push(min + step * i)
-  }
-  return ticks
+const buildTicks = (min: number, max: number, unit?: string) => {
+  const step = (max - min) / 4
+  const formatter =
+    step > 0 && step < 0.01
+      ? new Intl.NumberFormat("en-US", {
+          maximumFractionDigits: Math.min(100, Math.ceil(-Math.log10(step)))
+        })
+      : undefined
+  return Array.from({ length: 5 }, (_, i) => {
+    const value = min + step * i
+    return { value, label: formatNumber(value, unit, formatter) }
+  })
 }
 
 const renderReferenceLineY = (
@@ -130,16 +139,24 @@ const renderReferenceLineY = (
 const referenceLabel = (block: ChartBlock) => {
   const ref = block.referenceLine
   if (ref === undefined) return ""
-  const value = formatNumber(ref.value, block.unit)
+  const value = formatMeasurement(ref.value, block.unit)
   return ref.label ? `${ref.label}: ${value}` : value
 }
 
-const reading = (value: number | undefined, unit?: string) =>
-  value === undefined ? "No value" : formatNumber(value, unit)
+const reading = (
+  block: ChartBlock,
+  value: number | null | undefined,
+  index: number
+) => {
+  if (typeof value !== "number") return "No value"
+  return block.chartType === "waterfall" && index > 0
+    ? formatDifference(value, block.unit)
+    : formatMeasurement(value, block.unit)
+}
 
 const inspect = (block: ChartBlock, index: number) =>
   `${block.categories[index] ?? String(index + 1)}: ${block.series
-    .map((s) => `${s.name} ${reading(s.values[index], block.unit)}`)
+    .map((s) => `${s.name} ${reading(block, s.values[index], index)}`)
     .join(" · ")}`
 
 const compareAt = (block: ChartBlock, index: number) => {
@@ -147,24 +164,27 @@ const compareAt = (block: ChartBlock, index: number) => {
   if (block.chartType !== "hbar" || !ref) return inspect(block, index)
   const differences = block.series.map(({ name, values }) => {
     const v = values[index]
-    if (v === undefined) return `${name} No value`
+    if (typeof v !== "number") return `${name} No value`
     if (v === ref.value) return `${name} matches`
-    const difference = formatNumber(Math.abs(v - ref.value), block.unit)
+    const gap = formatDifference(
+      difference(v, ref.value),
+      block.unit,
+      "magnitude"
+    )
     const direction = v > ref.value ? "above" : "below"
-    return difference === formatNumber(0, block.unit)
-      ? `${name} ${direction}`
-      : `${name} ${difference} ${direction}`
+    return `${name} ${gap} ${direction}`
   })
-  return `${block.categories[index]} vs ${formatNumber(ref.value, block.unit)}: ${differences.join(" · ")}`
+  return `${block.categories[index]} vs ${formatMeasurement(ref.value, block.unit)}: ${differences.join(" · ")}`
 }
 
-const renderHorizontalBars = (
-  h: Html.H<typeof ChartMessage.Type>,
+export const renderHorizontalBars = <M>(
+  h: Html.H<M>,
   block: ChartBlock,
-  selected: number
+  selected: number,
+  selectPoint: (index: number) => M
 ) => {
   const ref = block.referenceLine
-  const values = block.series.flatMap((s) => s.values)
+  const values = block.series.flatMap((s) => s.values.filter((v) => v !== null))
   const { min, max } = niceBounds(ref ? [...values, ref.value] : values, true)
   const percent = (v: number) => valueToRatio(v, min, max) * 100
   const zero = percent(0)
@@ -186,7 +206,7 @@ const renderHorizontalBars = (
             ...block.series.map((s) => h.span.children(s.name)),
             single &&
               ref &&
-              h.span.children(`vs ${formatNumber(ref.value, block.unit)}`)
+              h.span.children(`vs ${formatMeasurement(ref.value, block.unit)}`)
           ),
       ...block.categories.map((cat, index) =>
         h.button
@@ -197,15 +217,12 @@ const renderHorizontalBars = (
             "aria-label": inspect(block, index),
             "aria-pressed": selected === index ? "true" : "false"
           })
-          .on(
-            "click",
-            ChartMessage.SelectPoint({ index: index === selected ? -1 : index })
-          )
+          .on("click", selectPoint(index))
           .children(
             h.span.class("ev-category").children(cat),
             ...block.series.flatMap((series, i) => {
               const value = series.values[index]
-              const end = value === undefined ? zero : percent(value)
+              const end = typeof value === "number" ? percent(value) : zero
               return [
                 !single &&
                   !paired &&
@@ -246,15 +263,19 @@ const renderHorizontalBars = (
                   ),
                 h.span
                   .class("ev-measure ev-mono")
-                  .children(reading(value, block.unit)),
+                  .children(reading(block, value, index)),
                 single &&
                   ref &&
                   h.span
                     .class("ev-measure ev-mono")
                     .children(
-                      value === undefined
+                      typeof value !== "number"
                         ? "—"
-                        : formatSignedDelta(value - ref.value, block.unit)
+                        : formatDifference(
+                            difference(value, ref.value),
+                            block.unit,
+                            "compact"
+                          )
                     )
               ]
             })
@@ -262,6 +283,23 @@ const renderHorizontalBars = (
       )
     )
 }
+
+const zeroMark = (
+  h: Html.H<typeof ChartMessage.Type>,
+  x: number,
+  width: number,
+  y: number,
+  stroke: string
+) =>
+  h.line.attrs({
+    "data-zero": "true",
+    x1: String(x),
+    x2: String(x + width),
+    y1: String(y),
+    y2: String(y),
+    stroke,
+    "stroke-width": "2"
+  })
 
 const renderChartSvg = (
   h: Html.H<typeof ChartMessage.Type>,
@@ -275,103 +313,27 @@ const renderChartSvg = (
   const refValues =
     block.referenceLine !== undefined ? [block.referenceLine.value] : []
 
-  if (block.chartType === "sparkline") {
-    const height = 128
-    const padL = 24
-    const padR = 96
-    const padT = 22
-    const padB = 26
-    const primary = series[0]
-    const vals = primary?.values ?? []
-    const { min, max } = niceBounds([...vals, ...refValues], false)
-    const plotW = width - padL - padR
-    const plotH = height - padT - padB
-    const mapX = (i: number): number =>
-      vals.length <= 1
-        ? padL + plotW / 2
-        : padL + (i / (vals.length - 1)) * plotW
-    const mapY = (v: number): number =>
-      padT + plotH - ((v - min) / (max - min || 1)) * plotH
-
-    const pts = vals.map((v, i) => ({
-      x: mapX(i),
-      y: mapY(v),
-      v,
-      label: categories[i] ?? String(i + 1)
-    }))
-    const lineD = pts
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${String(p.x)} ${String(p.y)}`)
-      .join(" ")
-    const areaD =
-      pts.length > 0
-        ? `${lineD} L ${String(pts[pts.length - 1]?.x ?? padL)} ${String(padT + plotH)} L ${String(pts[0]?.x ?? padL)} ${String(padT + plotH)} Z`
-        : ""
-    const lastPt = pts[pts.length - 1]
-    const color = seriesColor(0)
-
-    return h.svg
-      .attrs({
-        width: String(width),
-        height: String(height),
-        viewBox: `0 0 ${String(width)} ${String(height)}`,
-        role: "img",
-        "aria-label": block.ariaLabel
-      })
-      .children(
-        renderReferenceLineY(h, block, mapY, padL, width - padR),
-        areaD.length > 0 &&
-          h.path.attrs({
-            d: areaD,
-            fill: color,
-            "fill-opacity": "0.18"
-          }),
-        lineD.length > 0 &&
-          h.path.attrs({
-            d: lineD,
-            fill: "none",
-            stroke: color,
-            "stroke-width": "2.25",
-            "stroke-linecap": "round",
-            "stroke-linejoin": "round"
-          }),
-        ...pts.map((p, idx) => {
-          const isActive = activeIndex === idx
-          const isEndpoint = idx === 0 || idx === pts.length - 1
-          return h.circle
-            .attrs({
-              cx: String(p.x),
-              cy: String(p.y),
-              r: isActive ? "6" : isEndpoint ? "4" : "3.5",
-              fill: isActive ? "var(--ev-fg)" : color,
-              stroke: "var(--ev-code-bg)",
-              "stroke-width": "1.5",
-              "data-category": p.label,
-              style: "cursor: pointer"
-            })
-            .on("pointerenter", ChartMessage.Preview({ index: idx }))
-            .on("click", ChartMessage.SelectPoint({ index: idx }))
-        }),
-        lastPt !== undefined &&
-          h.svgText
-            .attrs({
-              x: String(lastPt.x + 10),
-              y: String(lastPt.y + 4),
-              "text-anchor": "start",
-              "font-size": "13",
-              "font-weight": "600",
-              fill: "var(--ev-fg)"
-            })
-            .children(formatNumber(lastPt.v, block.unit))
-      )
-  }
-
+  const sparkline = block.chartType === "sparkline"
   const bars = block.chartType === "bar" || block.chartType === "grouped"
   const labelledBars = bars && catCount <= 8 && series.length <= 2
-  const height = labelledBars ? 232 : 280
-  const padL = labelledBars ? 8 : width < 400 && !block.unit ? 48 : 68
-  const padR = labelledBars ? 8 : width < 400 ? 12 : 24
+  const height = sparkline ? 128 : labelledBars ? 232 : 280
+  const padL = sparkline
+    ? 24
+    : labelledBars
+      ? 8
+      : width < 400 && !block.unit
+        ? 48
+        : 68
+  const padR =
+    sparkline && series.length === 1
+      ? 96
+      : labelledBars
+        ? 8
+        : width < 400
+          ? 12
+          : 24
   const padT = 26
-  const padB = 42
+  const padB = sparkline ? 26 : 42
   const plotW = width - padL - padR
   const plotH = height - padT - padB
   const slotW = plotW / catCount
@@ -389,7 +351,7 @@ const renderChartSvg = (
     let running = 0
     categories.slice(0, vals.length).forEach((cat, idx) => {
       const delta = vals[idx]
-      if (delta === undefined) return
+      if (typeof delta !== "number") return
       const start = idx === 0 ? 0 : running
       const end = idx === 0 ? delta : running + delta
       running = end
@@ -399,7 +361,7 @@ const renderChartSvg = (
     const { min, max } = niceBounds(allVals, true)
     const mapY = (v: number): number =>
       padT + plotH - ((v - min) / (max - min || 1)) * plotH
-    const ticks = buildTicks(min, max, 5)
+    const ticks = buildTicks(min, max, block.unit)
 
     return h.svg
       .attrs({
@@ -410,8 +372,8 @@ const renderChartSvg = (
         "aria-label": block.ariaLabel
       })
       .children(
-        ...ticks.map((tick) => {
-          const y = mapY(tick)
+        ...ticks.map(({ value, label }) => {
+          const y = mapY(value)
           return h.g.children(
             h.line.attrs({
               x1: String(padL),
@@ -429,7 +391,7 @@ const renderChartSvg = (
                 "font-size": "12",
                 fill: "var(--ev-fg-muted)"
               })
-              .children(formatNumber(tick, block.unit))
+              .children(label)
           )
         }),
         renderReferenceLineY(h, block, mapY, padL, width - padR),
@@ -439,13 +401,13 @@ const renderChartSvg = (
           const y1 = mapY(step.start)
           const y2 = mapY(step.end)
           const topY = Math.min(y1, y2)
-          const barH = Math.max(2, Math.abs(y2 - y1))
+          const barH = Math.abs(y2 - y1)
           const isActive = activeIndex === idx
           const fill = step.isFirst
             ? seriesColor(0)
             : step.delta >= 0
-              ? "var(--ev-success)"
-              : "var(--ev-danger)"
+              ? seriesColor(1)
+              : seriesColor(2)
           const prevStep = idx > 0 ? steps[idx - 1] : undefined
           const prevRightX =
             prevStep !== undefined
@@ -467,15 +429,17 @@ const renderChartSvg = (
                   "stroke-width": "1",
                   "stroke-dasharray": "3 3"
                 }),
-              h.rect.attrs({
-                x: String(cx - barW / 2),
-                y: String(topY),
-                width: String(barW),
-                height: String(barH),
-                fill,
-                stroke: isActive ? "var(--ev-fg)" : "none",
-                "stroke-width": isActive ? "2" : "0"
-              }),
+              step.delta === 0
+                ? zeroMark(h, cx - barW / 2, barW, topY, "var(--ev-fg)")
+                : h.rect.attrs({
+                    x: String(cx - barW / 2),
+                    y: String(topY),
+                    width: String(barW),
+                    height: String(barH),
+                    fill,
+                    stroke: isActive ? "var(--ev-fg)" : "none",
+                    "stroke-width": isActive ? "2" : "0"
+                  }),
               categories.length <= 10 &&
                 h.svgText
                   .attrs({
@@ -488,8 +452,8 @@ const renderChartSvg = (
                   })
                   .children(
                     step.isFirst
-                      ? formatNumber(step.delta, block.unit)
-                      : formatSignedDelta(step.delta, block.unit)
+                      ? formatMeasurement(step.delta, block.unit)
+                      : formatDifference(step.delta, block.unit, "compact")
                   ),
               h.svgText
                 .attrs({
@@ -518,7 +482,7 @@ const renderChartSvg = (
     )
     const mapY = (v: number): number =>
       padT + plotH - ((v - min) / (max - min || 1)) * plotH
-    const ticks = buildTicks(min, max, 5)
+    const ticks = buildTicks(min, max, block.unit)
     const barW = Math.min(56, slotW * 0.6)
 
     return h.svg
@@ -530,8 +494,8 @@ const renderChartSvg = (
         "aria-label": block.ariaLabel
       })
       .children(
-        ...ticks.map((tick) => {
-          const y = mapY(tick)
+        ...ticks.map(({ value, label }) => {
+          const y = mapY(value)
           return h.g.children(
             h.line.attrs({
               x1: String(padL),
@@ -549,7 +513,7 @@ const renderChartSvg = (
                 "font-size": "12",
                 fill: "var(--ev-fg-muted)"
               })
-              .children(formatNumber(tick, block.unit))
+              .children(label)
           )
         }),
         renderReferenceLineY(h, block, mapY, padL, width - padR),
@@ -560,18 +524,26 @@ const renderChartSvg = (
           let negAcc = 0
           const rects = series.map((s, sIdx) => {
             const v = s.values[cIdx]
-            if (v === undefined) return false as const
+            if (typeof v !== "number") return false as const
             const base = v >= 0 ? posAcc : negAcc
             const next = base + v
             if (v >= 0) posAcc = next
             else negAcc = next
             const yTop = mapY(Math.max(base, next))
             const yBot = mapY(Math.min(base, next))
+            if (v === 0)
+              return zeroMark(
+                h,
+                cx - barW / 2,
+                barW,
+                yTop,
+                isActive ? "var(--ev-fg)" : seriesColor(sIdx)
+              )
             return h.rect.attrs({
               x: String(cx - barW / 2),
               y: String(yTop),
               width: String(barW),
-              height: String(Math.max(1, yBot - yTop)),
+              height: String(yBot - yTop),
               fill: seriesColor(sIdx),
               stroke: isActive ? "var(--ev-fg)" : "var(--ev-code-bg)",
               "stroke-width": isActive ? "1.5" : "0.75"
@@ -595,7 +567,7 @@ const renderChartSvg = (
                     fill: "var(--ev-fg)"
                   })
                   .children(
-                    series.some((s) => s.values[cIdx] === undefined)
+                    series.some((s) => typeof s.values[cIdx] !== "number")
                       ? "—"
                       : formatNumber(total, block.unit)
                   ),
@@ -613,7 +585,9 @@ const renderChartSvg = (
       )
   }
 
-  const allSeriesVals = series.flatMap((s) => s.values)
+  const allSeriesVals = series.flatMap((s) =>
+    s.values.filter((v) => v !== null)
+  )
   const includeZero =
     block.chartType === "bar" ||
     block.chartType === "grouped" ||
@@ -622,12 +596,12 @@ const renderChartSvg = (
   const mapY = (v: number): number =>
     padT + plotH - ((v - min) / (max - min || 1)) * plotH
   const zeroY = mapY(0)
-  const ticks = labelledBars ? [] : buildTicks(min, max, 5)
+  const ticks =
+    labelledBars || sparkline ? [] : buildTicks(min, max, block.unit)
 
-  if (block.chartType === "line" || block.chartType === "area") {
-    const mapX = (idx: number): number =>
-      catCount <= 1 ? padL + plotW / 2 : padL + (idx / (catCount - 1)) * plotW
-    const baselineY = Math.min(padT + plotH, zeroY)
+  if (block.chartType === "line" || block.chartType === "area" || sparkline) {
+    const axis = trendAxis(block, padL, plotW)
+    const baselineY = sparkline ? padT + plotH : zeroY
 
     return h.svg
       .attrs({
@@ -638,8 +612,8 @@ const renderChartSvg = (
         "aria-label": block.ariaLabel
       })
       .children(
-        ...ticks.map((tick) => {
-          const y = mapY(tick)
+        ...ticks.map(({ value, label }) => {
+          const y = mapY(value)
           return h.g.children(
             h.line.attrs({
               x1: String(padL),
@@ -657,71 +631,82 @@ const renderChartSvg = (
                 "font-size": "12",
                 fill: "var(--ev-fg-muted)"
               })
-              .children(formatNumber(tick, block.unit))
+              .children(label)
           )
         }),
         renderReferenceLineY(h, block, mapY, padL, width - padR),
-        ...series.map((s, sIdx) => {
+        ...series.flatMap((s, sIdx) => {
           const color = seriesColor(sIdx)
-          const pts = s.values.slice(0, categories.length).map((v, idx) => ({
-            cat: categories[idx] ?? String(idx + 1),
-            x: mapX(idx),
-            y: mapY(v)
-          }))
-          const lineD = pts
-            .map(
-              (p, i) => `${i === 0 ? "M" : "L"} ${String(p.x)} ${String(p.y)}`
+          return trendSegments(axis, s, mapY).map((points) => {
+            const first = points[0]
+            const last = points.at(-1)
+            if (!first || !last) return false as const
+            const line = points
+              .map(({ x, y }, i) => `${i === 0 ? "M" : "L"} ${x} ${y}`)
+              .join(" ")
+            return h.g.children(
+              points.length > 1 &&
+                block.chartType !== "line" &&
+                h.path.attrs({
+                  d: `${line} L ${last.x} ${baselineY} L ${first.x} ${baselineY} Z`,
+                  fill: color,
+                  "fill-opacity": "0.2"
+                }),
+              points.length > 1 &&
+                h.path.attrs({
+                  d: line,
+                  fill: "none",
+                  stroke: color,
+                  "stroke-width": "2.25",
+                  "stroke-linecap": "round",
+                  "stroke-linejoin": "round"
+                }),
+              ...points.map(({ x, y, label, index }) => {
+                const isActive = activeIndex === index
+                return h.circle
+                  .attrs({
+                    cx: String(x),
+                    cy: String(y),
+                    r: isActive ? "6.5" : sparkline ? "3.5" : "4.5",
+                    fill: isActive ? "var(--ev-fg)" : color,
+                    stroke: "var(--ev-code-bg)",
+                    "stroke-width": "1.5",
+                    "data-category": label,
+                    "data-index": String(index),
+                    "data-series": String(sIdx),
+                    style: "cursor: pointer"
+                  })
+                  .on("pointerenter", ChartMessage.Preview({ index }))
+                  .on("click", ChartMessage.SelectPoint({ index }))
+              }),
+              sparkline &&
+                series.length === 1 &&
+                last.index === categories.length - 1 &&
+                h.svgText
+                  .attrs({
+                    x: String(last.x + 10),
+                    y: String(last.y + 4),
+                    "text-anchor": "start",
+                    "font-size": "13",
+                    "font-weight": "600",
+                    fill: "var(--ev-fg)"
+                  })
+                  .children(formatMeasurement(last.value, block.unit))
             )
-            .join(" ")
-          const areaD =
-            block.chartType === "area" && pts.length > 0
-              ? `${lineD} L ${String(pts[pts.length - 1]?.x ?? padL)} ${String(baselineY)} L ${String(pts[0]?.x ?? padL)} ${String(baselineY)} Z`
-              : ""
-
-          return h.g.children(
-            areaD.length > 0 &&
-              h.path.attrs({
-                d: areaD,
-                fill: color,
-                "fill-opacity": "0.2"
-              }),
-            lineD.length > 0 &&
-              h.path.attrs({
-                d: lineD,
-                fill: "none",
-                stroke: color,
-                "stroke-width": "2.25",
-                "stroke-linecap": "round",
-                "stroke-linejoin": "round"
-              }),
-            ...pts.map((p, index) => {
-              const isActive = activeIndex === index
-              return h.circle
-                .attrs({
-                  cx: String(p.x),
-                  cy: String(p.y),
-                  r: isActive ? "6.5" : "4.5",
-                  fill: isActive ? "var(--ev-fg)" : color,
-                  stroke: "var(--ev-code-bg)",
-                  "stroke-width": "1.5",
-                  "data-category": p.cat,
-                  style: "cursor: pointer"
-                })
-                .on("pointerenter", ChartMessage.Preview({ index }))
-                .on("click", ChartMessage.SelectPoint({ index }))
-            })
-          )
+          })
         }),
-        ...categories.map((cat, idx) =>
-          h.svgText
-            .attrs({
-              x: String(mapX(idx)),
-              y: String(height - 14),
-              "text-anchor": idx === catCount - 1 && idx > 0 ? "end" : "middle",
-              "font-size": "12",
-              fill: "var(--ev-fg-muted)"
-            })
-            .children(cat)
+        ...(sparkline ? [] : trendTicks(axis, width)).map(
+          ({ x, label, index, anchor }) =>
+            h.svgText
+              .attrs({
+                x: String(x),
+                y: String(height - 14),
+                "data-index": String(index),
+                "text-anchor": anchor,
+                "font-size": "12",
+                fill: "var(--ev-fg-muted)"
+              })
+              .children(label)
         )
       )
   }
@@ -740,8 +725,8 @@ const renderChartSvg = (
       "aria-label": block.ariaLabel
     })
     .children(
-      ...ticks.map((tick) => {
-        const y = mapY(tick)
+      ...ticks.map(({ value, label }) => {
+        const y = mapY(value)
         return h.g.children(
           h.line.attrs({
             x1: String(padL),
@@ -759,7 +744,7 @@ const renderChartSvg = (
               "font-size": "12",
               fill: "var(--ev-fg-muted)"
             })
-            .children(formatNumber(tick, block.unit))
+            .children(label)
         )
       }),
       labelledBars &&
@@ -782,21 +767,29 @@ const renderChartSvg = (
           .children(
             ...series.map((s, sIdx) => {
               const v = s.values[cIdx]
-              if (v === undefined) return false as const
+              if (typeof v !== "number") return false as const
               const yVal = mapY(v)
               const topY = Math.min(zeroY, yVal)
-              const barH = Math.max(2, Math.abs(yVal - zeroY))
+              const barH = Math.abs(yVal - zeroY)
               const bx = groupStart + sIdx * (barW + barGap)
               return h.g.children(
-                h.rect.attrs({
-                  x: String(bx),
-                  y: String(topY),
-                  width: String(barW),
-                  height: String(barH),
-                  fill: seriesColor(sIdx),
-                  stroke: isActive ? "var(--ev-fg)" : "none",
-                  "stroke-width": isActive ? "2" : "0"
-                }),
+                v === 0
+                  ? zeroMark(
+                      h,
+                      bx,
+                      barW,
+                      topY,
+                      isActive ? "var(--ev-fg)" : seriesColor(sIdx)
+                    )
+                  : h.rect.attrs({
+                      x: String(bx),
+                      y: String(topY),
+                      width: String(barW),
+                      height: String(barH),
+                      fill: seriesColor(sIdx),
+                      stroke: isActive ? "var(--ev-fg)" : "none",
+                      "stroke-width": isActive ? "2" : "0"
+                    }),
                 labelledBars &&
                   h.svgText
                     .attrs({
@@ -807,7 +800,7 @@ const renderChartSvg = (
                       "font-weight": "500",
                       fill: "var(--ev-fg)"
                     })
-                    .children(formatNumber(v, block.unit))
+                    .children(formatMeasurement(v, block.unit))
               )
             }),
             h.svgText
@@ -845,7 +838,7 @@ export const ChartView = ChartDef.make({
       activeIndex >= 0
         ? compareAt(block, activeIndex)
         : horizontal && block.referenceLine && block.categories.length > 0
-          ? `Select a row to compare with ${formatNumber(block.referenceLine.value, block.unit)}.`
+          ? `Select a row to compare with ${formatMeasurement(block.referenceLine.value, block.unit)}.`
           : ""
 
     const showLegend =
@@ -876,7 +869,7 @@ export const ChartView = ChartDef.make({
                         .children(
                           h.span
                             .class("ev-legend-swatch")
-                            .attr("style", "background: var(--ev-success)"),
+                            .attr("style", `background: ${seriesColor(1)}`),
                           "Increase"
                         ),
                       h.span
@@ -884,7 +877,7 @@ export const ChartView = ChartDef.make({
                         .children(
                           h.span
                             .class("ev-legend-swatch")
-                            .attr("style", "background: var(--ev-danger)"),
+                            .attr("style", `background: ${seriesColor(2)}`),
                           "Decrease"
                         )
                     ]
@@ -909,10 +902,20 @@ export const ChartView = ChartDef.make({
                         horizontal && "ev-rule-vertical"
                       ),
                       referenceLabel(block)
-                    )
+                    ),
+                (block.chartType === "waterfall" ||
+                  (horizontal &&
+                    block.series.length === 1 &&
+                    block.referenceLine !== undefined)) &&
+                  block.unit === "%" &&
+                  h.span("pp = percentage points")
               ),
           horizontal
-            ? renderHorizontalBars(h, block, model.selected)
+            ? renderHorizontalBars(h, block, model.selected, (index) =>
+                ChartMessage.SelectPoint({
+                  index: index === model.selected ? -1 : index
+                })
+              )
             : renderChartSvg(h, block, model.width, activeIndex),
           h.div.class("ev-chart-readout").children(
             !horizontal &&
@@ -942,7 +945,9 @@ export const ChartView = ChartDef.make({
             h.caption(block.ariaLabel),
             h.thead.children(
               h.tr.children(
-                h.th.attr("scope", "col").children("Category"),
+                h.th
+                  .attr("scope", "col")
+                  .children(block.xScale === "time" ? "Date" : "Category"),
                 ...block.series.map((s) =>
                   h.th.attr("scope", "col").class("ev-num").children(s.name)
                 )
@@ -956,14 +961,27 @@ export const ChartView = ChartDef.make({
                     h.td
                       .class("ev-num")
                       .attr("data-value", String(s.values[idx] ?? ""))
-                      .children(reading(s.values[idx], block.unit))
+                      .children(reading(block, s.values[idx], idx))
                   )
                 )
               )
             )
           )
         )
-      )
+      ),
+      (h.props.scenario !== undefined || model.selected >= 0) &&
+        ScenarioCopy(h, {
+          key: "copy",
+          props: {
+            text: [
+              h.props.scenario ?? block.title,
+              ...(model.selected >= 0 ? [inspect(block, model.selected)] : []),
+              ...(model.selected >= 0 && horizontal && block.referenceLine
+                ? [readoutText]
+                : [])
+            ].join("\n")
+          }
+        })
     ] as const
 
     if (h.props.embedded === true) {

@@ -58,17 +58,61 @@ const SCHEMA_OVERVIEW = {
     {
       tag: "Chart",
       description:
-        "Data chart (bar, hbar, grouped, stacked, line, area, waterfall, sparkline)"
+        'Bar, hbar, grouped, stacked, line, area, waterfall or sparkline. Use null for gaps and xScale: "time" with increasing YYYY-MM-DD dates on trends.'
     },
     {
       tag: "Playground",
       description:
-        'Range, Toggle and Select (display: "radio" for visible choices), formula outputs, optional feedback [{ when, text }] and linked chart'
+        "Range, Toggle and Select controls, formula outputs, feedback, linked chart and optional decision { cost, costUnit, budget, result, resultUnit, target, assumption? } comparing presets"
     },
     {
       tag: "Compare",
       description:
-        "Before/after metric comparison in side-by-side or overlay view"
+        "Before/after metrics. Percentage rows use percentage points, with optional showRelativeChange. Set higherIsBetter to interpret direction."
+    },
+    {
+      tag: "Rates",
+      description:
+        "Proportions from counted rows. Pool only disjoint populations."
+    },
+    {
+      tag: "Scatter",
+      description:
+        "Numeric x and y with optional labelled uncertainty intervals."
+    },
+    {
+      tag: "Connected",
+      description: "Paired observations connected on one scale."
+    },
+    {
+      tag: "Requests",
+      description: "Request start and end times on a shared clock."
+    },
+    {
+      tag: "Linked",
+      description: "Charts sharing one selection across metrics."
+    },
+    {
+      tag: "Illustration",
+      description:
+        "Follow an object through repositories, files, screens or databases."
+    },
+    {
+      tag: "Flow",
+      description: "Two-column Sankey with ribbons weighted by quantity."
+    },
+    {
+      tag: "Map",
+      description: "Geographic locations and local polygon outlines."
+    },
+    {
+      tag: "Variants",
+      description: "Select and edit interface proposals side by side."
+    },
+    {
+      tag: "Simulation",
+      description:
+        "Rotate, tilt and scrub a 3D orbital or constant-acceleration model."
     },
     {
       tag: "Stepper",
