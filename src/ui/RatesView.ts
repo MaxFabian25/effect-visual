@@ -2,6 +2,11 @@ import type * as Html from "effect/ui/html/Html"
 import type { RatesBlock } from "../schema/comparisons.js"
 import { formatNumber } from "./helpers.js"
 
+const percent = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumSignificantDigits: 6
+})
+
 export const renderRates = <M>(h: Html.H<M>, block: RatesBlock) => {
   const { rows, population, pool } = block
   const render = ({
@@ -9,17 +14,22 @@ export const renderRates = <M>(h: Html.H<M>, block: RatesBlock) => {
     numerator,
     denominator
   }: RatesBlock["rows"][number]) => {
-    const rate = denominator === 0 ? undefined : (numerator / denominator) * 100
+    const rate = denominator === 0 ? undefined : numerator / denominator
+    const labelRate = rate === undefined ? "No base" : percent.format(rate)
     return h.div.class("ev-rate").children(
       h.strong(label),
       h.span
         .class("ev-rate-rail")
         .attr("aria-hidden", "true")
-        .children(rate !== undefined && h.span.attr("style", `width:${rate}%`)),
+        .children(
+          rate !== undefined && h.span.attr("style", `width:${rate * 100}%`)
+        ),
       h.span.children(
         `${formatNumber(numerator)} of ${formatNumber(denominator)}`
       ),
-      h.strong(rate === undefined ? "No base" : formatNumber(rate, "%"))
+      h.strong(
+        numerator < denominator && labelRate === "100%" ? "<100%" : labelRate
+      )
     )
   }
   return h.section.class("ev-panel").children(

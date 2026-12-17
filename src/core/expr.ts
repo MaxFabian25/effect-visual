@@ -6,6 +6,8 @@ type Token =
 
 type MathFn = (args: ReadonlyArray<number>) => number
 
+const finite = (value: number) => (Number.isFinite(value) ? value : Number.NaN)
+
 const FUNCS: Record<string, MathFn> = {
   min: (args) => (args.length >= 1 ? Math.min(...args) : Number.NaN),
   max: (args) => (args.length >= 1 ? Math.max(...args) : Number.NaN),
@@ -335,7 +337,7 @@ class ExprParser {
         break
       }
     }
-    return left
+    return finite(left)
   }
 
   private parseMultiplicative(): number {
@@ -351,7 +353,7 @@ class ExprParser {
         break
       }
     }
-    return left
+    return finite(left)
   }
 
   private parseUnary(): number {
@@ -371,7 +373,7 @@ class ExprParser {
         const val = this.parseUnary()
         return Number.isNaN(val) ? Number.NaN : val === 0 ? 1 : 0
       }
-      return this.parsePower()
+      return finite(this.parsePower())
     } finally {
       this.depth -= 1
     }
@@ -430,7 +432,7 @@ export const evalExpr = (
   expr: string | number,
   vars: Readonly<Record<string, number | boolean | string>> = {}
 ): number => {
-  if (typeof expr === "number") return expr
+  if (typeof expr === "number") return finite(expr)
   if (typeof expr !== "string") return Number.NaN
   const tokens = tokenize(expr)
   if (tokens === null) return Number.NaN

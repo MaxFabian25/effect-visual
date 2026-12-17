@@ -5,7 +5,7 @@ import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 import { evalExpr } from "../core/expr.js"
-import { calculate, decide } from "../core/decision.js"
+import { atBoundary, calculate, decide } from "../core/decision.js"
 import type { Inputs } from "../core/decision.js"
 import { ChartBlockSchema, PlaygroundBlockSchema } from "../schema/blocks.js"
 import type {
@@ -19,7 +19,6 @@ import {
   deltaClass,
   difference,
   formatMeasurement,
-  formatNumber,
   formatSignedDelta
 } from "./helpers.js"
 
@@ -77,9 +76,9 @@ const formatOutput = (
     return { text: formatSignedDelta(value, output.unit), cls }
   }
   if (output.format === "percent") {
-    return { text: formatNumber(value, output.unit ?? "%"), cls: false }
+    return { text: formatMeasurement(value, output.unit ?? "%"), cls: false }
   }
-  return { text: formatNumber(value, output.unit), cls: false }
+  return { text: formatMeasurement(value, output.unit), cls: false }
 }
 
 const decisionText = (block: PlaygroundBlock, inputs: Inputs) => {
@@ -220,6 +219,10 @@ export const PlaygroundView = PlaygroundDef.make({
       ...decision
     ].join("\n")
     const chart = block.chart
+    const referenceLine = chart?.referenceLine && {
+      ...chart.referenceLine,
+      value: evalExpr(chart.referenceLine.value, evalScope)
+    }
     const linkedChartBlock: ChartBlock | undefined =
       chart &&
       Option.getOrUndefined(
@@ -231,15 +234,16 @@ export const PlaygroundView = PlaygroundDef.make({
           categories: chart.categories,
           series: chart.series.map(({ name, values }) => ({
             name,
-            values: values.map((value) =>
-              value === null ? null : evalExpr(value, evalScope)
-            )
+            values: values.map((value) => {
+              if (typeof value !== "string") return value
+              const reading = evalExpr(value, evalScope)
+              return referenceLine
+                ? atBoundary(reading, referenceLine.value)
+                : reading
+            })
           })),
           unit: chart.unit,
-          referenceLine: chart.referenceLine && {
-            ...chart.referenceLine,
-            value: evalExpr(chart.referenceLine.value, evalScope)
-          }
+          referenceLine
         })
       )
 

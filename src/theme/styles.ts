@@ -346,9 +346,7 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background-color var(--ev-dur-fast) var(--ev-ease-out),
-              color var(--ev-dur-fast) var(--ev-ease-out),
-              border-color var(--ev-dur-fast) var(--ev-ease-out),
+  transition: border-color var(--ev-dur-fast) var(--ev-ease-out),
               transform var(--ev-dur-fast) var(--ev-ease-out);
 }
 .ev-tab { border-color: transparent; background: transparent; color: var(--ev-fg-muted); }

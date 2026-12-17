@@ -160,6 +160,109 @@ test("decision plans must be reproducible with the displayed controls", async ()
   ).toBeUndefined()
 })
 
+test("the trial, recommendation, feedback and chart agree at a fractional limit", async () => {
+  const block = PlaygroundBlockSchema.make({
+    title: "Sample weight",
+    controls: [
+      PlaygroundRangeControlSchema.make({
+        id: "n",
+        min: 1,
+        max: 2,
+        value: 2,
+        label: "Volume"
+      })
+    ],
+    presets: [
+      { label: "Light", values: { n: 1 } },
+      { label: "Full", values: { n: 2 } }
+    ],
+    outputs: [
+      { id: "weight", label: "Weight", expr: "0.1 + n * 0.1", unit: "kg" }
+    ],
+    decision: {
+      cost: "weight",
+      costUnit: "kg",
+      budget: 0.3,
+      result: "n",
+      target: 2,
+      resultUnit: "mL"
+    },
+    feedback: [{ when: "weight <= 0.3", text: "Fits." }],
+    chart: {
+      ariaLabel: "Tray weight",
+      chartType: "hbar",
+      unit: "kg",
+      categories: ["Tray"],
+      series: [{ name: "Measured", values: ["weight"] }],
+      referenceLine: { value: 0.3 }
+    }
+  })
+  await Effect.gen(function* () {
+    const page = yield* HtmlPlay.make(PlaygroundView, { block })
+    yield* page.expect(Locator.text("Fits.")).toExist()
+    yield* page.click(
+      HtmlLocator.role("button", { name: "Tray: Measured 0.3 kg" })
+    )
+    yield* page.click("Copy current scenario")
+    yield* page
+      .expect(HtmlLocator.label("Current scenario"))
+      .toHaveValue(
+        [
+          "Sample weight",
+          "Preset: Full",
+          "Volume: 2",
+          "Weight: 0.3 kg",
+          "Fits.",
+          "Goal: at least 2 mL within 0.3 kg.",
+          "Lowest cost to reach the goal: Full (2 mL for 0.3 kg).",
+          "Next best within budget: Light (1 mL for 0.2 kg).",
+          "Tray: Measured 0.3 kg",
+          "Tray vs 0.3 kg: Measured matches"
+        ].join("\n")
+      )
+  }).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise)
+})
+
+test("an undefined return cannot trigger feedback or win a comparison", async () => {
+  const block = PlaygroundBlockSchema.make({
+    title: "Return",
+    controls: [
+      PlaygroundRangeControlSchema.make({
+        id: "spend",
+        min: 0,
+        max: 50,
+        value: 0,
+        label: "Spend"
+      })
+    ],
+    presets: [
+      { label: "None", values: { spend: 0 } },
+      { label: "Ads", values: { spend: 50 } }
+    ],
+    outputs: [
+      { id: "roi", label: "Return", expr: "150/spend" },
+      { id: "qualified", label: "Qualified", expr: "roi >= 2" }
+    ],
+    feedback: [{ when: "qualified", text: "Target achieved." }]
+  })
+  const goal = {
+    cost: "spend",
+    costUnit: "$",
+    budget: 50,
+    result: "qualified",
+    target: 1,
+    resultUnit: "goal"
+  }
+  for (const trial of [block, { ...block, decision: goal }]) {
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(PlaygroundView, { block: trial })
+    )
+    expect(html).not.toContain("Target achieved.")
+    expect(html).not.toContain("None (1 goal")
+  }
+  expect(decide(block, goal, {})).toBeUndefined()
+})
+
 test("overlapping partial presets keep the reader's last choice", async () => {
   const { decision: _, ...block } = await workweek()
   const presets = [

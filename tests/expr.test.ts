@@ -2,6 +2,19 @@ import { describe, expect, test } from "bun:test"
 import { evalExpr } from "../src/core/expr.js"
 
 describe("evalExpr", () => {
+  test("invalid intermediate calculations cannot qualify as a success", () => {
+    for (const expr of [
+      "150/0",
+      "150/0 >= 2",
+      "min(150/0, 3)",
+      "1e300 * 1e300 > 1",
+      "pow(0,-1) ? 1 : 0"
+    ]) {
+      expect(evalExpr(expr)).toBeNaN()
+    }
+    expect(evalExpr("spend ? 150 / spend : 0", { spend: 0 })).toBe(0)
+  })
+
   test("evaluates arithmetic, precedence, power, and unary operators", () => {
     expect(evalExpr(42, {})).toBe(42)
     expect(evalExpr("2 + 3 * 4", {})).toBe(14)

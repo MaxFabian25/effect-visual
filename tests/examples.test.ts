@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect } from "effect"
+import { Effect, Predicate } from "effect"
 import { HtmlServer } from "effect/ui/html"
 import { auditMarkup } from "effect-ui-extra/a11y"
 import { compileVisualDocument } from "../src/compiler/build.js"
@@ -59,10 +59,20 @@ test.skipIf(Bun.which("agent-browser") === null)(
     const dir = await mkdtemp(join(tmpdir(), "ev-interactive-"))
     try {
       const docs = await Promise.all(names.map(load))
+      const week = docs[0]?.blocks[0]
+      if (!Predicate.isTagged(week, "Playground"))
+        throw new Error("Missing workweek trial")
       const { html } = await Effect.runPromise(
         compileVisualDocument({
           title: "Example gallery",
           blocks: [
+            {
+              ...week,
+              controls: [
+                ...week.controls.slice(1),
+                ...week.controls.slice(0, 1)
+              ]
+            },
             ...docs.flatMap((doc) => doc.blocks),
             PrWorkbenchBlockSchema.make({ title: "Review", files: [] })
           ]

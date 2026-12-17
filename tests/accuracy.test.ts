@@ -11,7 +11,11 @@ import {
   PlaygroundBlockSchema,
   PlaygroundToggleControlSchema
 } from "../src/schema/blocks.js"
-import { decodeVisualDocumentSync } from "../src/schema/index.js"
+import {
+  decodeVisualDocumentSync,
+  RatesBlockSchema
+} from "../src/schema/index.js"
+import { VisualApp } from "../src/ui/App.js"
 import { ChartView } from "../src/ui/ChartView.js"
 import { CompareView } from "../src/ui/CompareView.js"
 import { PlaygroundView } from "../src/ui/PlaygroundView.js"
@@ -25,6 +29,55 @@ const page = (html: string) => {
 }
 
 describe("Comparing measured rates", () => {
+  test("uptime below 100% remains distinct in totals, trial results and axis labels", async () => {
+    const rates = RatesBlockSchema.make({
+      title: "Checks",
+      population: "disjoint",
+      pool: true,
+      rows: [
+        { label: "A", numerator: 99999, denominator: 100000 },
+        { label: "B", numerator: 100000, denominator: 100000 }
+      ]
+    })
+    const trial = PlaygroundBlockSchema.make({
+      title: "Uptime",
+      controls: [],
+      outputs: [
+        {
+          id: "rate",
+          expr: "100 * 99999 / 100000",
+          label: "Service",
+          format: "percent"
+        }
+      ],
+      chart: {
+        ariaLabel: "Uptime",
+        chartType: "line",
+        unit: "%",
+        categories: ["A", "B", "C"],
+        series: [{ name: "Availability", values: [99.996, 99.997, "rate"] }]
+      }
+    })
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(VisualApp, {
+        doc: { title: "Uptime", blocks: [rates, trial] }
+      })
+    )
+    using rendered = page(html)
+    const doc = rendered.doc
+    expect(
+      [...doc.querySelectorAll(".ev-rate > strong:last-child")].map(
+        (e) => e.textContent
+      )
+    ).toEqual(["99.999%", "100%", "99.9995%"])
+    expect(doc.querySelector(".ev-kpi-val")?.textContent).toBe("99.999%")
+    const ticks = [...doc.querySelectorAll(".ev-chart-box svg > g text")].map(
+      (e) => e.textContent
+    )
+    expect(new Set(ticks).size).toBeGreaterThan(1)
+    expect(new Set(ticks).size).toBe(ticks.length)
+  })
+
   test("separates percentage points from optional relative change and interprets only explicit preferences", async () => {
     const block = CompareBlockSchema.make({
       title: "Completion",

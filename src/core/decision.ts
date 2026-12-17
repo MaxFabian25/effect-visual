@@ -4,10 +4,24 @@ import { evalExpr } from "./expr.js"
 
 export type Inputs = Readonly<Record<string, string | number | boolean>>
 
+export const atBoundary = (value: number, boundary: number) =>
+  Number.isFinite(boundary) &&
+  (!Number.isInteger(value) || !Number.isInteger(boundary)) &&
+  Math.abs(value - boundary) <= Number.EPSILON * Math.abs(boundary)
+    ? boundary
+    : value
+
 export const calculate = (block: PlaygroundBlock, values: Inputs) => {
   const scope = { ...values }
+  const goal = block.decision
   const outputs = block.outputs.map((out) => {
-    const val = evalExpr(out.expr, scope)
+    const raw = evalExpr(out.expr, scope)
+    const val =
+      goal?.cost === out.id
+        ? atBoundary(raw, goal.budget)
+        : goal?.result === out.id
+          ? atBoundary(raw, goal.target)
+          : raw
     scope[out.id] = val
     return { out, val }
   })
@@ -23,12 +37,6 @@ interface Choice {
 const byResult = (a: Choice, b: Choice) =>
   b.result - a.result || a.cost - b.cost
 const byCost = (a: Choice, b: Choice) => a.cost - b.cost || b.result - a.result
-
-const atBoundary = (value: number, boundary: number) =>
-  (!Number.isInteger(value) || !Number.isInteger(boundary)) &&
-  Math.abs(value - boundary) <= Number.EPSILON * Math.abs(boundary)
-    ? boundary
-    : value
 
 const rank = (
   block: PlaygroundBlock,
