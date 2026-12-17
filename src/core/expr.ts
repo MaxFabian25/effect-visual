@@ -7,6 +7,8 @@ type Token =
 type MathFn = (args: ReadonlyArray<number>) => number
 
 const finite = (value: number) => (Number.isFinite(value) ? value : Number.NaN)
+const truthValue = (value: number) =>
+  Number.isNaN(value) ? Number.NaN : Number(value !== 0)
 
 const FUNCS: Record<string, MathFn> = {
   min: (args) => (args.length >= 1 ? Math.min(...args) : Number.NaN),
@@ -236,11 +238,8 @@ class ExprParser {
     let left = this.parseAnd()
     while (this.matchOp("||")) {
       const right = this.parseAnd()
-      if (Number.isNaN(left) || Number.isNaN(right)) {
-        left = Number.NaN
-      } else {
-        left = left !== 0 || right !== 0 ? 1 : 0
-      }
+      if (Number.isNaN(left)) continue
+      left = left !== 0 ? 1 : truthValue(right)
     }
     return left
   }
@@ -249,11 +248,8 @@ class ExprParser {
     let left = this.parseEquality()
     while (this.matchOp("&&")) {
       const right = this.parseEquality()
-      if (Number.isNaN(left) || Number.isNaN(right)) {
-        left = Number.NaN
-      } else {
-        left = left !== 0 && right !== 0 ? 1 : 0
-      }
+      if (Number.isNaN(left)) continue
+      left = left === 0 ? 0 : truthValue(right)
     }
     return left
   }

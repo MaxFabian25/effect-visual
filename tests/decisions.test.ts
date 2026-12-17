@@ -223,7 +223,7 @@ test("the trial, recommendation, feedback and chart agree at a fractional limit"
   }).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise)
 })
 
-test("an undefined return cannot trigger feedback or win a comparison", async () => {
+test("undefined returns block a comparison unless the formula guards zero spend", async () => {
   const block = PlaygroundBlockSchema.make({
     title: "Return",
     controls: [
@@ -261,6 +261,40 @@ test("an undefined return cannot trigger feedback or win a comparison", async ()
     expect(html).not.toContain("None (1 goal")
   }
   expect(decide(block, goal, {})).toBeUndefined()
+  const guarded = PlaygroundBlockSchema.make({
+    ...block,
+    decision: goal,
+    outputs: [
+      {
+        id: "qualified",
+        label: "Qualified",
+        expr: "spend > 0 && 150/spend >= 2"
+      }
+    ],
+    chart: {
+      chartType: "hbar",
+      ariaLabel: "Plan qualification",
+      categories: ["Plan"],
+      series: [{ name: "Qualified", values: ["qualified"] }]
+    }
+  })
+  await Effect.gen(function* () {
+    const page = yield* HtmlPlay.make(PlaygroundView, { block: guarded })
+    const pick = Locator.text(
+      "Lowest cost to reach the goal: Ads (1 goal for $50)."
+    )
+    yield* page.expect(pick).toExist()
+    yield* page
+      .expect(HtmlLocator.role("button", { name: "Plan: Qualified 0" }))
+      .toExist()
+    yield* page.expect(Locator.text("Target achieved.")).toBeAbsent()
+    yield* page.click(HtmlLocator.role("button", { name: "Ads" }))
+    yield* page.expect(pick).toExist()
+    yield* page
+      .expect(HtmlLocator.role("button", { name: "Plan: Qualified 1" }))
+      .toExist()
+    yield* page.expect(Locator.text("Target achieved.")).toExist()
+  }).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise)
 })
 
 test("overlapping partial presets keep the reader's last choice", async () => {

@@ -15,6 +15,25 @@ describe("evalExpr", () => {
     expect(evalExpr("spend ? 150 / spend : 0", { spend: 0 })).toBe(0)
   })
 
+  test("logical guards ignore only an unneeded result and still require valid syntax", () => {
+    const trial = (expr: string) =>
+      [0, 50, 100].map((spend) => evalExpr(expr, { spend }))
+    expect(trial("spend > 0 && 150 / spend >= 2")).toEqual([0, 1, 0])
+    expect(trial("spend == 0 || 150 / spend >= 2")).toEqual([1, 1, 0])
+    expect(evalExpr("0 && 1/0 && 2 || 4")).toBe(1)
+    expect(evalExpr("-2 || 1/0 || 0")).toBe(1)
+    for (const expr of [
+      "1 && 1/0",
+      "0 || 1/0",
+      "1/0 && 0",
+      "1/0 || 1",
+      "1 || (2 + )",
+      "0 &&"
+    ]) {
+      expect(evalExpr(expr)).toBeNaN()
+    }
+  })
+
   test("evaluates arithmetic, precedence, power, and unary operators", () => {
     expect(evalExpr(42, {})).toBe(42)
     expect(evalExpr("2 + 3 * 4", {})).toBe(14)
