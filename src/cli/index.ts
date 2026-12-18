@@ -8,6 +8,7 @@ import { checkHtmlFile, checkStaticHtml } from "../compiler/check.js"
 import { fetchGithubPr, fetchLocalBranch } from "../compiler/prLoader.js"
 import { CheckFailureError, CliUsageError, CompileError } from "../errors.js"
 import type { VisualError } from "../errors.js"
+import { BrakingSchema } from "../models/braking.js"
 import { RenderModeSchema, ThemeStyleSchema } from "../schema/common.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
 
@@ -30,6 +31,28 @@ Usage:
 `
 
 const SCHEMA_OVERVIEW = {
+  model: {
+    usage:
+      "Instead of a document, supply { model: { _tag, ...inputs } }. Set --mode and --style on the command line.",
+    example: {
+      model: BrakingSchema.make({
+        startsKmh: [72, 90],
+        reactionS: 1,
+        brakingMps2: 10
+      })
+    },
+    Braking:
+      "startsKmh: two integers 10–200, reactionS: 0–5, brakingMps2: 1–15. Use at most two decimal places for time and deceleration.",
+    Timeout: "initial: 0–999, add: 1–999 (whole counts).",
+    Savings:
+      "yearly: 1–9999 USD, lump: 1–39999 USD at year two, ratePercent: 0–20 per year (whole numbers).",
+    Lookup: "target: a capitalised name of 2–15 ASCII letters, e.g. Peach.",
+    Wing: "angleDeg: integer from −8 to 8.",
+    Gears:
+      "driverTeeth and drivenTeeth: 12–48, inputRpm: 1–1000, inputTorqueNm: 1–40 (whole numbers).",
+    Threshold:
+      "question, source, date, limits, direction (atLeast or atMost), unit (up to 6 characters), positive limit, cases: two { label (distinct, up to 12 characters), value }. Use 0–999999 with up to 3 decimal places."
+  },
   document: {
     title: "string (required)",
     subtitle: "string (optional)",
@@ -43,7 +66,9 @@ const SCHEMA_OVERVIEW = {
     {
       tag: "Figure",
       description:
-        "Show every step in sequence or compare parallel frames. Supply title, layout (sequence or parallel), height (80 to 400) and frames. Each frame has a label, a caption and a drawing, an equation or both. Drawings use alt text, SVG paths on a shared 320-unit width, optional labels and numbered notes."
+        "Show every step in sequence or compare parallel frames. Supply title, layout (sequence or parallel), height (80 to 400) and frames. Each frame has a label, a caption and a drawing, an equation or both. Drawings use alt text, SVG paths on a shared 320-unit width, optional labels and numbered notes.",
+      measurements:
+        "Optional drawing.scale { left, right, min, max, unit } maps horizontal coordinates to values. Give each measured path a measure { name, unit, left?, right? } with at least one edge in that unit."
     },
     {
       tag: "Graph",
