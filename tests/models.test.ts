@@ -162,6 +162,38 @@ test.skipIf(Bun.which("agent-browser") === null)(
   60_000
 )
 
+test.skipIf(Bun.which("agent-browser") === null)(
+  "retry bars share one scale and align within each column after resizing",
+  async () => {
+    const { html } = await Effect.runPromise(compileVisualDocument(counter))
+    const dir = await mkdtemp(join(tmpdir(), "ev-retry-scale-"))
+    try {
+      const file = join(dir, "retry.html")
+      const styled = async (css: string) => {
+        await writeFile(file, html.replace("</style>", `${css}</style>`))
+        return Effect.runPromise(checkHtmlFile(file, { browser: true }))
+      }
+      expect(await styled(".ev-bar-row svg { width: 40%; }")).toEqual([])
+      const reply = '.ev-bar-row[data-category="Lost reply"] svg:last-of-type'
+      for (const css of [
+        `${reply} { width: 40%; }`,
+        ".ev-bar-row svg:last-of-type { width: 40%; }",
+        `${reply} { transform: translateX(-8px); }`
+      ]) {
+        const faults = await styled(css)
+        for (const policy of ["No record", "Same ID", "New ID"]) {
+          const reason = `Retry "${policy}": incorrect bar for Lost reply`
+          const matches = faults.filter((issue) => issue.includes(reason))
+          expect(matches, `${css} ${reason}`).toHaveLength(4)
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+  60_000
+)
+
 test("recheck the saved output against the original inputs, including the optional trial", async () => {
   for (const mode of ["t3", "standalone"] as const) {
     for (const spec of [road, counter]) {
