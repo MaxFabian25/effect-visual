@@ -1,9 +1,13 @@
+import { Predicate } from "effect"
 import { springLinearEasing } from "effect-ui-extra/motion"
 import { VISUAL_PRESETS } from "effect-ui-extra/presets"
 import { auditThemeContrast, themeContrastPairs } from "effect-ui-extra/theme"
 import type { ContrastFailure } from "effect-ui-extra/theme"
 import type { ThemeStyle } from "../schema/common.js"
+import type { VisualBlock } from "../schema/blocks.js"
 import { analysisStyles } from "./analysis.js"
+import { figureStyles } from "./figure.js"
+import { readingStyles } from "./reading.js"
 import { sceneStyles } from "./scenes.js"
 
 const STYLES: ReadonlyArray<ThemeStyle> = ["nova", "vega", "maia"]
@@ -180,7 +184,18 @@ ${chartDecls}
 }`
 }
 
-export const generateVisualStylesheet = (): string => {
+export const generateVisualStylesheet = (
+  blocks?: ReadonlyArray<VisualBlock>
+): string => {
+  const tags = new Set(blocks?.map((block) => block._tag))
+  if (
+    blocks?.some(
+      (block) => Predicate.isTagged(block, "PrWorkbench") && block.graph
+    )
+  )
+    tags.add("Graph")
+  const uses = (...names: Array<VisualBlock["_tag"]>) =>
+    blocks === undefined || names.some((name) => tags.has(name))
   const snappy = springLinearEasing({ stiffness: 420, damping: 41 }, 20)
   const smooth = springLinearEasing({ stiffness: 300, damping: 35 }, 24)
 
@@ -365,7 +380,7 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
 }
 .ev-btn:disabled, .ev-chip:disabled { opacity: 0.42; cursor: not-allowed; transform: none; }
 
-.ev-action, .ev-choices button, .ev-steps button {
+.ev-action, .ev-choices button {
   appearance: none; font: inherit; font-size: 14px; font-weight: 500;
   cursor: pointer; color: var(--ev-fg-muted); background: transparent;
   border: 0; padding: 6px 12px; min-height: 44px; min-width: 44px;
@@ -393,12 +408,6 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
 .ev-canvas svg { display: block; max-width: none; margin-inline: auto; }
 .ev-canvas rect { rx: 2px; }
 
-.ev-inspector {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 14px; padding-block: 10px;
-  border-block-start: 1px solid var(--ev-hairline); font-size: 13px;
-}
-
 .ev-trace {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px;
   font-family: var(--ev-font-mono); font-size: 12px; color: var(--ev-fg-muted);
@@ -416,25 +425,15 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
   .ev-controls:has(.ev-choice-field + .ev-choice-field) .ev-field-label { flex-basis: 100%; }
 }
 .ev-choice-field .ev-field-label { color: var(--ev-fg); font-weight: 500; }
-.ev-choices, .ev-steps { display: flex; flex-wrap: wrap; }
-.ev-choices button, .ev-steps button { border-block-end: 1px solid var(--ev-border-strong); }
-.ev-choices button { font-variant-numeric: tabular-nums; min-inline-size: 44px; }
-.ev-choices [aria-checked=true], .ev-steps [aria-selected=true] {
+.ev-choices { display: flex; flex-wrap: wrap; }
+.ev-choices button { border-block-end: 1px solid var(--ev-border-strong); font-variant-numeric: tabular-nums; min-inline-size: 44px; }
+.ev-choices [aria-checked=true] {
   border-block-end: 3px solid var(--ev-accent-text); padding-block-end: 4px;
   color: var(--ev-accent-text);
 }
 @media (hover: hover) {
-  .ev-choices button:hover, .ev-steps button:hover, .ev-bar-row:hover { background: var(--ev-code-bg); }
+  .ev-choices button:hover, .ev-bar-row:hover { background: var(--ev-code-bg); }
 }
-.ev-stage { padding-block: 16px; }
-.ev-stage p { max-width: 62ch; margin: 0; text-wrap: pretty; }
-.ev-stage > * + * { margin-block-start: 14px; }
-.ev-step-nav {
-  display: flex; gap: 8px; align-items: center; justify-content: space-between;
-  text-align: center; color: var(--ev-fg-muted); font-size: 13px;
-  border-block-start: 1px solid var(--ev-hairline);
-}
-.ev-step-nav button { flex-shrink: 0; }
 @container (max-width: 610px) {
   .ev-controls:has(.ev-choice-field) { grid-template-columns: minmax(0, 1fr) fit-content(53%); gap: 6px 12px; }
   .ev-controls:has(.ev-choice-field) > * { grid-column: 1 / -1; }
@@ -512,9 +511,6 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
 .ev-delta-pos { color: var(--ev-success); }
 .ev-delta-neg { color: var(--ev-danger); }
 
-.ev-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@container (max-width: 520px) { .ev-compare-grid { grid-template-columns: 1fr; } }
-
 .ev-chart-box { overflow-x: auto; overflow-wrap: anywhere; }
 .ev-chart-box svg { display: block; max-width: none; margin-inline: auto; direction: ltr; font-variant-numeric: tabular-nums; }
 .ev-chart-legend { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-block-end: 8px; font-size: 13px; color: var(--ev-fg-muted); }
@@ -556,7 +552,7 @@ body[data-mode="standalone"] .ev-root:has(.ev-wb-bar, .ev-canvas) { max-width: 9
   .ev-bars rect { fill: CanvasText; }
   .ev-bars .ev-target-gap { stroke: Canvas; }
   .ev-bars .ev-target { stroke: CanvasText; }
-  .ev-choices [aria-checked=true], .ev-steps [aria-selected=true] { border-color: Highlight; }
+  .ev-choices [aria-checked=true] { border-color: Highlight; }
 }
 .ev-chart-source { margin-top: 6px; font-size: 12px; color: var(--ev-fg-muted); overflow-wrap: anywhere; }
 
@@ -573,6 +569,18 @@ details.ev-fold > summary {
 .ev-table th[scope="row"] { background: transparent; font-size: inherit; }
 .ev-table caption { text-align: start; padding-block-end: 8px; }
 .ev-table .ev-num { text-align: right; font-family: var(--ev-font-mono); }
+@media screen {
+  .ev-compare [data-view="before"] tr > :nth-child(3),
+  .ev-compare [data-view="after"] tr > :nth-child(2) { display: none; }
+  @container (max-width: 520px) {
+    .ev-compare thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+    .ev-compare tbody tr { display: grid; padding: 10px 0; border-top: 1px solid var(--ev-hairline); }
+    .ev-compare tbody tr > * { padding: 3px 0; border: 0; }
+    .ev-compare td { display: grid; grid-template-columns: 2fr 3fr; gap: 0 12px; }
+    .ev-compare td::before { content: attr(data-heading); text-align: start; color: var(--ev-fg-muted); font-family: var(--ev-font-sans); }
+    .ev-compare td .ev-sub { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+  }
+}
 
 .ev-code {
   margin-inline: 0; margin-block-end: 0; padding: 12px;
@@ -635,14 +643,20 @@ tr.ev-diff-comment td {
 .ev-review-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ev-fg-muted); cursor: pointer; }
 .ev-review-check input { accent-color: var(--ev-accent); }
 
-${analysisStyles}
-${sceneStyles}
+${uses("Scatter", "Connected", "Linked", "Requests") ? analysisStyles : ""}
+${uses("Illustration", "Flow", "Map", "Simulation") ? sceneStyles : ""}
+${uses("Stepper", "Graph", "Sequence", "Fsm", "Illustration", "Map") ? readingStyles : ""}
+${uses("Figure") ? figureStyles : ""}
 @media print {
   :root, .ev-root { color-scheme: light !important; }
   body[data-mode="standalone"] { padding: 0; background: white; font-size: 11pt; }
-  .ev-appearance, .ev-chart-readout select, .ev-step-nav, .ev-trial-head .ev-action, .ev-scenario { display: none; }
-  .ev-chart-box, .ev-controls, .ev-bar-row { break-inside: avoid; }
-  .ev-root { print-color-adjust: exact; }
+  .ev-appearance, .ev-chart-readout select, .ev-compare .ev-toolbar, .ev-trial-head .ev-action, .ev-trial-head + .ev-toolbar,
+  .ev-scenario, .ev-chart-box:has(.ev-bars):not(:has([aria-pressed=true])) .ev-chart-readout, details.ev-fold:not([open]) { display: none; }
+  .ev-chart-box, .ev-controls, .ev-bar-row, .ev-table tr, .ev-context { break-inside: avoid; }
+  .ev-intro, .ev-panel-head, .ev-title { break-after: avoid; }
+  .ev-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ev-root { gap: 16px; print-color-adjust: exact; }
+  .ev-panel + .ev-panel { padding-block-start: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }

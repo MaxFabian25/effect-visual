@@ -24,9 +24,11 @@ import type { VisualDocument } from "../src/schema/index.js"
 import { VisualApp } from "../src/ui/App.js"
 import { ChartView } from "../src/ui/ChartView.js"
 import { CompareView } from "../src/ui/CompareView.js"
+import { FsmView } from "../src/ui/FsmView.js"
 import { GraphView } from "../src/ui/GraphView.js"
 import { PlaygroundView } from "../src/ui/PlaygroundView.js"
 import { PrWorkbenchView } from "../src/ui/PrWorkbenchView.js"
+import { SequenceView } from "../src/ui/SequenceView.js"
 import { StepperView } from "../src/ui/StepperView.js"
 
 const playLayer = Layer.mergeAll(TestHost.layer(), TestClock.layer())
@@ -80,8 +82,20 @@ const sequenceBlock = SequenceBlockSchema.make({
     { id: "server", label: "Server" }
   ],
   steps: [
-    { from: "client", to: "server", label: "POST /checkout", kind: "sync" },
-    { from: "server", to: "client", label: "200 OK", kind: "return" }
+    {
+      from: "client",
+      to: "server",
+      label: "POST /checkout",
+      kind: "sync",
+      detail: "Submit order 42."
+    },
+    {
+      from: "server",
+      to: "client",
+      label: "200 OK",
+      kind: "return",
+      detail: "Confirm the order."
+    }
   ]
 })
 
@@ -93,7 +107,16 @@ const fsmBlock = FsmBlockSchema.make({
     { id: "draft", label: "Draft", desc: "Being edited" },
     { id: "paid", label: "Paid", tone: "ok", desc: "Payment captured" }
   ],
-  transitions: [{ from: "draft", to: "paid", event: "PAY", guard: "validCard" }]
+  transitions: [
+    {
+      from: "draft",
+      to: "paid",
+      event: "PAY",
+      guard: "validCard",
+      action: "Capture funds"
+    },
+    { from: "paid", to: "draft", event: "REFUND", action: "Return funds" }
+  ]
 })
 
 const chartBlock = ChartBlockSchema.make({
@@ -533,17 +556,26 @@ describe("Interactive MVU components", () => {
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
-  test("StepperView navigates steps via buttons and keyboard", () => {
+  test("the walkthrough keeps the whole explanation visible as the reader moves their place", () => {
     return Effect.gen(function* () {
       const s = yield* HtmlPlay.make(StepperView, { block: stepperBlock })
-      const first = HtmlLocator.role("tab", { name: "1. Install" })
-      const last = HtmlLocator.role("tab", { name: "2. Verify" })
-      yield* s.expect(first).toHaveAttribute("aria-selected", "true")
-      yield* s.click(HtmlLocator.role("button", { name: "Next" }))
-      yield* s.expect(last).toHaveAttribute("aria-selected", "true")
-      yield* s.keydown(last, "Home")
-      yield* s.expect(first).toHaveAttribute("aria-selected", "true")
+      const first = HtmlLocator.role("radio", { name: "1. Install" })
+      const last = HtmlLocator.role("radio", { name: "2. Verify" })
+      yield* s
+        .expect(Locator.text("Add dependencies to package.json."))
+        .toExist()
+      yield* s.expect(Locator.text("Run the test suite.")).toExist()
+      yield* s.expect(Locator.text("bun test")).toExist()
+      yield* s.click(last)
+      yield* s.expect(last).toHaveAttribute("aria-checked", "true")
+      yield* s.expect(Locator.text("Note")).toExist()
+      yield* s
+        .expect(Locator.text("Add dependencies to package.json."))
+        .toExist()
+      yield* s.keydown(last, "ArrowUp")
+      yield* s.expect(first).toHaveAttribute("aria-checked", "true")
       yield* s.expect(first).toBeFocused()
+      yield* s.expect(Locator.text("bun test")).toExist()
     }).pipe(Effect.scoped, Effect.provide(playLayer), Effect.runPromise)
   })
 
@@ -567,13 +599,68 @@ describe("Interactive MVU components", () => {
   test("GraphView selects node for blast radius and cycles layout", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(GraphView, { block: graphBlock })
-      s.click(HtmlLocator.role("button", { name: "API" }))
+      s.expect(Locator.text("Primary datastore."))
+        .toExist()
+        .expect(Locator.text("src/gateway.ts"))
+        .toExist()
+        .expect(Locator.text("Handles business logic."))
+        .toExist()
+        .click(HtmlLocator.role("button", { name: "API" }))
         .expect(Locator.text("Upstream: 1"))
         .toExist()
         .expect(Locator.text("Downstream: 1"))
         .toExist()
         .click(HtmlLocator.role("button", { name: "Layout: Auto" }))
         .expect(HtmlLocator.role("button", { name: "Layout: Vertical" }))
+        .toExist()
+        .expect(Locator.text("Terminates TLS and routes traffic."))
+        .toExist()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  test("a sequence starts complete and keeps both messages readable while tracing a step", () => {
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SequenceView, { block: sequenceBlock })
+      const send = HtmlLocator.role("button", { name: "1. POST /checkout" })
+      const reply = HtmlLocator.role("button", { name: "2. 200 OK" })
+      s.expect(Locator.text("Confirm the order."))
+        .toExist()
+        .expect(Locator.text("Submit order 42."))
+        .toExist()
+        .click(send)
+        .expect(send)
+        .toHaveAttribute("aria-pressed", "true")
+        .expect(Locator.text("Confirm the order."))
+        .toExist()
+        .click(HtmlLocator.role("button", { name: "Next" }))
+        .expect(reply)
+        .toHaveAttribute("aria-pressed", "true")
+        .expect(Locator.text("Submit order 42."))
+        .toExist()
+        .click(HtmlLocator.role("button", { name: "Reset" }))
+        .expect(reply)
+        .toHaveAttribute("aria-pressed", "false")
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  test("every state and transition is explained before and after a simulated payment", () => {
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FsmView, { block: fsmBlock })
+      s.expect(Locator.text("Payment captured"))
+        .toExist()
+        .expect(Locator.text("PAY if validCard → Paid"))
+        .toExist()
+        .expect(Locator.text("Capture funds"))
+        .toExist()
+        .expect(Locator.text("Return funds"))
+        .toExist()
+        .click(HtmlLocator.role("button", { name: "PAY" }))
+        .expect(Locator.text("State: Paid"))
+        .toExist()
+        .expect(Locator.text("Being edited"))
+        .toExist()
+        .click(HtmlLocator.role("button", { name: "Undo" }))
+        .expect(Locator.text("State: Draft"))
         .toExist()
     }).pipe(Effect.scoped, Effect.runSync)
   })

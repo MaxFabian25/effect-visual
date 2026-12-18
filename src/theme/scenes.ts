@@ -39,6 +39,7 @@ export const sceneStyles = `
 .ev-map-pin:is(:focus-visible, :hover) { z-index: 2; }
 .ev-root .ev-map-pin:focus-visible { outline-offset: 3px; }
 .ev-map-caption { margin: 6px 0; font-size: 13px; color: var(--ev-fg-muted); }
+.ev-place-detail { grid-column: 2 / -1; margin-block-start: -8px; text-wrap: pretty; }
 .ev-flow { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1fr); }
 .ev-flow svg { width: 100%; height: 100%; min-height: 0; }
 .ev-flow > div { position: relative; font-size: .8125rem; line-height: 1.4; }
@@ -46,23 +47,25 @@ export const sceneStyles = `
 .ev-flow > div > div { position: absolute; width: 100%; transform: translateY(-50%); }
 .ev-flow .ev-mono { display: block; }
 .ev-flow path { cursor: pointer; transition: opacity var(--ev-dur-fast) var(--ev-ease-out); }
-.ev-drawing { display: flex; flex-direction: column; gap: 18px 30px; margin-block-start: 16px; }
+.ev-drawing {
+  display: grid; gap: 24px; list-style: none; padding: 0; margin: 16px 0 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ev-drawing li { position: relative; min-width: 0; break-inside: avoid; }
 .ev-drawing button {
   position: relative; display: flex; flex-direction: column; gap: 19px;
-  padding: 4px; appearance: none; border: 0; background: none; cursor: pointer;
+  width: 100%; padding: 4px; appearance: none; border: 0; background: none; cursor: pointer;
   color: var(--ev-fg); text-align: start; font: inherit; font-size: 14px;
 }
-.ev-drawing button:not(:first-child)::before {
+.ev-drawing li + li button::before {
   position: absolute; content: "↓"; font: 20px var(--ev-font-sans);
-  inset-inline-start: 50%; inset-block-start: -22px; color: var(--ev-fg-muted);
+  inset-inline-start: calc(50% - 8px); inset-block-start: -24px; color: var(--ev-fg-muted);
 }
-.ev-drawing > p {
-  margin: -12px 0 0; padding: 0 4px 8px; font-size: 14px;
-}
-.ev-drawing > p strong { margin-inline-end: 6px; }
+.ev-drawing p { font-size: 14px; margin: 4px 4px 0; text-wrap: pretty; }
+.ev-drawing strong { overflow-wrap: anywhere; max-width: 100%; }
 .ev-object {
   --edge: var(--ev-fg-muted); --paper: var(--ev-raised);
-  position: relative; display: grid; align-content: start; width: 100%;
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; width: 100%;
   padding: 10px 8px; background: var(--paper); border: 1.5px solid var(--edge);
   font: 12px/1.6 var(--ev-font-mono); white-space: pre-wrap;
 }
@@ -95,14 +98,19 @@ export const sceneStyles = `
 }
 .ev-object-database span + span { border-block-start: 1px solid var(--ev-border-strong); }
 @container (min-width: 620px) {
-  .ev-drawing:not(.ev-drawing-long) { flex-flow: row wrap; }
-  .ev-drawing:not(.ev-drawing-long) button { flex: 1 1 0; }
-  .ev-drawing:not(.ev-drawing-long) button:not(:first-child)::before {
-    content: "→"; inset-inline-start: -25px; inset-block-start: 45%;
+  .ev-drawing:not(.ev-drawing-long) {
+    grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto; row-gap: 4px;
   }
-  .ev-drawing:not(.ev-drawing-long) > p {
-    order: 1; flex-basis: 100%; margin: 0; padding-block-start: 12px;
-    border-block-start: 1px solid var(--ev-hairline);
+  .ev-drawing:not(.ev-drawing-long) li {
+    display: grid; grid-row: 1 / -1; grid-template-rows: subgrid;
+  }
+  .ev-drawing:not(.ev-drawing-long) li + li button::before {
+    content: "→"; inset-inline-start: -21px; inset-block-start: 53%;
+  }
+  .ev-drawing-long li {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center; gap: 20px;
   }
 }
 `

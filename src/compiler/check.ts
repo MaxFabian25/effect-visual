@@ -443,7 +443,19 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     ...document.querySelectorAll('.ev-analysis')
   ];
   const byChart = charts.map(chart => Array.from(chart.querySelectorAll(evidenceSelector)));
-  const evidence = byChart.flat();
+  const hasDirectText = el => Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim());
+  const firstRead = new Set(document.querySelectorAll([
+    '.ev-intro > *, .ev-context > *, .ev-title, .ev-panel > .ev-sub, .ev-panel-head .ev-sub',
+    '[data-ev-first-read], [data-ev-frame] svg path, [data-ev-frame] svg circle',
+    '.ev-system .ev-fit svg, .ev-guide, .ev-compare [data-view="both"] tbody tr > *',
+    '.ev-compare [data-view="after"] tbody tr > :not(:nth-child(2))'
+  ].join(', ')));
+  for (const part of Array.from(firstRead)) {
+    for (const el of part.querySelectorAll('*')) {
+      if (hasDirectText(el)) firstRead.add(el);
+    }
+  }
+  const evidence = [...byChart.flat(), ...firstRead, ...document.querySelectorAll('.ev-compare thead th')];
   const geometry = new Map();
   if (evidence.length) {
     await new Promise(resolve => {
@@ -466,11 +478,123 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         (!stroke && (r.width <= 0 || r.height <= 0)) ||
         (el.localName === 'line' && r.width === 0 && r.height === 0) ||
         r.left < -0.5 || r.right > innerWidth + 0.5) return false;
-    if (el instanceof HTMLElement && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) return false;
+    if (el instanceof HTMLElement && (el.scrollWidth > el.clientWidth + 1 ||
+        (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== 'visible'))) return false;
     return true;
   };
 
   const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  for (const el of firstRead) {
+    if (fits(el) || (el instanceof HTMLElement && !el.textContent.trim())) continue;
+    const sample = el.getAttribute('aria-label') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
+    issues.push('First read: clipped or hidden ' + el.localName + ' "' + sample.slice(0, 64) + '"');
+  }
+  if (spec.context && document.querySelector('.ev-finding')?.textContent !== spec.context.conclusion)
+    issues.push('First read: missing conclusion');
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 1;
+  colorCanvas.height = 1;
+  const colorCtx = colorCanvas.getContext('2d', { willReadFrequently: true });
+
+  const parseColor = (cssColor) => {
+    if (!colorCtx || !cssColor || cssColor === 'none') return [0, 0, 0, 0];
+    colorCtx.clearRect(0, 0, 1, 1);
+    colorCtx.fillStyle = 'rgba(0, 0, 0, 0)';
+    colorCtx.fillStyle = cssColor;
+    colorCtx.fillRect(0, 0, 1, 1);
+    const d = colorCtx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const showsContent = style => style.content !== 'none' && style.content !== '""' &&
+    style.display !== 'none' && style.visibility === 'visible' && Number(style.opacity) > 0 &&
+    parseFloat(style.fontSize) > 0 && parseColor(style.color)[3] > 0;
+  const comparisons = document.querySelectorAll('.ev-compare table');
+  for (const [i, block] of spec.blocks.filter(b => b._tag === 'Compare').entries()) {
+    const table = comparisons[i];
+    const report = what => issues.push('Compare "' + block.title + '": ' + what);
+    if (!table || (block.defaultMode !== 'overlay' && table.dataset.view !== 'both')) {
+      report('missing comparison');
+      continue;
+    }
+    const labels = [block.beforeLabel ?? 'Before', block.afterLabel ?? 'After', 'Delta'];
+    const rows = table.tBodies[0]?.rows;
+    const headers = table.tHead?.rows[0]?.cells;
+    for (const [index, row] of block.rows.entries()) {
+      const cells = rows?.[index]?.cells;
+      if (cells?.length !== 4 || cells[0].textContent !== row.label) {
+        report('missing row "' + row.label + '"');
+        continue;
+      }
+      if (row.showRelativeChange && !cells[3].querySelector('.ev-sub')?.textContent.trim())
+        report('missing relative change for "' + row.label + '"');
+      const values = [row.before, row.after];
+      for (const [j, label] of labels.entries()) {
+        if (j === 0 && table.dataset.view === 'after') continue;
+        const cell = cells[j + 1];
+        if ((j === 2 || String(values[j]).trim()) && !hasDirectText(cell))
+          report('missing value "' + label + '" for "' + row.label + '"');
+        const header = headers?.[j + 1];
+        if (header?.textContent === label && fits(header) && parseColor(getComputedStyle(header).color)[3] > 0) continue;
+        const inline = getComputedStyle(cell, '::before');
+        if (cell.dataset.heading !== label || !showsContent(inline))
+          report('missing visible heading "' + label + '" for "' + row.label + '"');
+      }
+    }
+  }
+  for (const [kind, selector] of [
+    ['Stepper', '.ev-read-steps > section'],
+    ['Illustration', '.ev-drawing > li'],
+    ['Sequence', '.ev-sequence > .ev-message'],
+    ['Map', '.ev-map ~ .ev-scene-list > button']
+  ]) {
+    const items = document.querySelectorAll(selector);
+    const steps = spec.blocks.flatMap(b => b._tag === kind ? (b.steps ?? b.places) : []);
+    for (const [i, step] of steps.entries()) {
+      const el = items[i];
+      const name = kind + ' "' + step.label + '"';
+      if (!el) {
+        issues.push(name + ': missing step');
+        continue;
+      }
+      const parts = [step.label, step.summary, step.detail, step.callout?.title, step.callout?.text, ...(step.contents ?? [])];
+      for (const part of parts) {
+        if (part && !el.textContent.includes(part)) issues.push(name + ': missing "' + part.slice(0, 64) + '"');
+      }
+      if (step.code && el.querySelector('code')?.textContent !== step.code)
+        issues.push(name + ': missing code "' + step.code.slice(0, 64) + '"');
+    }
+  }
+  const frames = Array.from(document.querySelectorAll('[data-ev-frame]'));
+  const required = (spec.blocks || []).flatMap(block => block._tag === 'Figure' ? block.frames : []);
+  for (const [i, frame] of required.entries()) {
+    const el = frames[i];
+    const report = what => issues.push('Figure "' + frame.label + '": ' + what);
+    if (!el) {
+      report('missing frame');
+      continue;
+    }
+    const art = frame.drawing;
+    const text = [frame.label, frame.caption, frame.equation,
+      ...(art?.labels || []).map(label => label.text),
+      ...(art?.notes || []).flatMap(note => [note.label, note.text])];
+    for (const item of text) {
+      if (item && !el.textContent.includes(item)) report('missing "' + item.slice(0, 64) + '"');
+    }
+    if (!art) continue;
+    const svg = el.querySelector('svg');
+    if (svg?.getAttribute('aria-label') !== art.alt) report('missing illustration or description');
+    const paths = svg?.querySelectorAll('path');
+    if (!paths || paths.length !== art.paths.length || Array.from(paths).some(path => !path.getTotalLength()))
+      report('missing or empty drawing paths');
+    if (svg?.querySelectorAll('text').length !== (art.labels?.length || 0) + (art.notes?.length || 0))
+      report('missing drawing labels or note markers');
+    for (const li of el.querySelectorAll('ol > li')) {
+      const marker = getComputedStyle(li, '::marker');
+      if (!showsContent(marker) ||
+          (marker.content === 'normal' && getComputedStyle(li).listStyleType === 'none'))
+        report('missing note number');
+    }
+  }
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
@@ -560,15 +684,17 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     }
   }
   for (const [index, chart] of charts.entries()) {
-    const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
     const clipped = byChart[index].filter((el) => !fits(el));
     if (clipped.length) {
+      const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
       const samples = clipped.slice(0, 9).map((el) => {
         const label = el.textContent.trim() || el.closest('[data-category]')?.getAttribute('data-category') || el.closest('g[tabindex]')?.lastElementChild?.textContent;
         return el.localName + (label ? ' "' + label.slice(0, 48) + '"' : '');
       });
       issues.push('Chart "' + name + '": clipped or hidden evidence (' + clipped.length + '): ' + samples.join(', '));
     }
+  }
+  for (const chart of [...charts, ...frames]) {
     const labels = Array.from(chart.querySelectorAll('svg text'), el => ({
       text: el.textContent.trim(), box: el.getBoundingClientRect()
     })).sort((a, b) => a.box.left - b.box.left);
@@ -578,7 +704,9 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         const b = labels[j];
         if (b.box.left >= a.box.right - 1) break;
         if (b.box.top < a.box.bottom - 1 && a.box.top < b.box.bottom - 1) {
-          issues.push('Chart "' + name + '": overlapping labels "' + a.text + '" and "' + b.text + '"');
+          const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label');
+          const kind = chart.hasAttribute('data-ev-frame') ? 'Figure' : 'Chart';
+          issues.push(kind + ' "' + name + '": overlapping labels "' + a.text + '" and "' + b.text + '"');
           break collisions;
         }
       }
@@ -606,21 +734,6 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
       issues.push('Geist font did not render distinct glyphs (canvas metric check matched fallback)');
     }
   }
-
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = 1;
-  colorCanvas.height = 1;
-  const colorCtx = colorCanvas.getContext('2d', { willReadFrequently: true });
-
-  const parseColor = (cssColor) => {
-    if (!colorCtx || !cssColor || cssColor === 'none') return [0, 0, 0, 0];
-    colorCtx.clearRect(0, 0, 1, 1);
-    colorCtx.fillStyle = 'rgba(0, 0, 0, 0)';
-    colorCtx.fillStyle = cssColor;
-    colorCtx.fillRect(0, 0, 1, 1);
-    const d = colorCtx.getImageData(0, 0, 1, 1).data;
-    return [d[0], d[1], d[2], d[3] / 255];
-  };
 
   const composite = (fg, bg) => {
     const a = fg[3] + bg[3] * (1 - fg[3]);
@@ -694,10 +807,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     if (!isVisible(el)) continue;
     const tag = el.tagName.toLowerCase();
     const isSvgText = tag === 'text' || tag === 'tspan';
-    const hasDirectText = isSvgText
-      ? (el.textContent || '').trim().length > 0
-      : Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim().length > 0);
-    if (!hasDirectText) continue;
+    if (!hasDirectText(el)) continue;
 
     const cs = getComputedStyle(el);
     let fontSize = Number.parseFloat(cs.fontSize);
@@ -714,7 +824,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
 
     if (isDisabled(el)) continue;
     const fgRaw = isSvgText ? parseColor(cs.fill) : parseColor(cs.color);
-    if (fgRaw[3] === 0) continue;
+    if (fgRaw[3] === 0) {
+      if (firstRead.has(el)) issues.push('First read: transparent text "' + el.textContent.trim().slice(0, 64) + '"');
+      continue;
+    }
     const bg = effectiveBg(el);
     const fg = composite(fgRaw, bg);
     const ratio = contrastRatio(fg, bg);

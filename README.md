@@ -9,6 +9,24 @@ Turn one JSON document into a visual explanation for T3 or a saved HTML file. Th
 - **UI & theme**: `effect/ui`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega`, `maia`, and spring motion)
 - **Tooling**: TypeScript 7 (`strict`, `exactOptionalPropertyTypes`), `effect-config`, `effect-tsgo` (`tsc` + `oxlint --type-aware`), `bun fmt`, `effect-doctor`
 
+## An explanation you can print
+
+Open [the worked example](examples/derivation.json) and follow how two strips of area 3x leave a 3 by 3 gap. The equation beside each drawing accounts for the change. Every drawing and explanation is visible at once.
+
+```bash
+bun install --frozen-lockfile
+bun src/cli/index.ts compile --input examples/derivation.json --mode standalone --output square.html --check
+```
+
+Use a `Figure` for an annotated cutaway, a sequence of pictures, a series of snapshots, two alternatives, an overview with a close-up or a worked derivation. Use measured charts for data and add interactive blocks for follow-up questions.
+
+- Set `title`, optional `subtitle`, `layout`, `height` and an ordered array of `frames`. The `sequence` layout pairs each drawing with its explanation. The `parallel` layout aligns two views and stacks them in reading order in a narrow pane.
+- Each frame needs a `label`, a `caption` and a `drawing` or `equation`. Supply both to show the reason for a calculation. Equations display as plain text in Geist Mono.
+- A drawing has an `alt` description and one or more `paths`. Each `d` contains SVG path data in a 320-unit-wide view with the shared height (80 to 400 units). Keep the origin, scale and units the same across comparisons. Call out any magnification. Set `stroke` and `fill` to `ink`, `muted`, `accent`, `ok`, `warn`, `paper`, `tint` or `none`. Paths default to a 1.5-unit ink stroke and no fill. Set `width` between 0.5 and 12 and `dash: true` for dashed lines.
+- Place `labels` at `x` and baseline `y`, with `text` and an optional `anchor` of `start`, `middle` or `end`. Add `notes` with `x`, `y`, `label` and `text` for numbered markers tied to a visible list. Leave room for each marker's 10-unit radius.
+
+Run `check --browser` on both outputs. It checks mounted frames against the spec and tests visibility, clipping and label overlap. Read the page without touching any controls. Check the artwork, labels, assumptions, calculations and print preview yourself.
+
 ## Try a comparison
 
 Save this example as `example.json`. Both days together have enough hours. Which day falls short when you move only one hour?
@@ -19,7 +37,7 @@ Save this example as `example.json`. Both days together have enough hours. Which
   "context": {
     "source": "Fictional schedule",
     "date": "16 December 2026",
-    "conclusion": "Yes. Move two hours from Tuesday to Monday.",
+    "conclusion": "Yes. Moving one hour leaves Monday at three hours. Moving two gives both days four hours.",
     "limits": "The same person can work either day."
   },
   "blocks": [
@@ -30,6 +48,7 @@ Save this example as `example.json`. Both days together have enough hours. Which
         {
           "_tag": "Select",
           "id": "move",
+          "value": 2,
           "label": "Tuesday to Monday",
           "display": "radio",
           "options": [
@@ -107,7 +126,7 @@ effect-visual schema
 4. `Chart` — Data chart (`bar`, `hbar`, `grouped`, `stacked`, `line`, `area`, `waterfall`, `sparkline`).
 5. `Playground` — Interactive parameter playground (`Range`, `Toggle`, `Select` controls), formula outputs, and linked chart.
 6. `Compare` — Before/after metric comparison in side-by-side or overlay view.
-7. `Stepper` — Step-by-step code walkthrough with syntax highlighting and callouts.
+7. `Stepper` shows all steps, code and callouts in order. Select a heading to mark your place.
 8. `Panel` — Structured prose, badges, code block, callout, and interactive checklist.
 9. `PrWorkbench` — Interactive PR review workbench with file import graph, core/tests/mechanical filters, split/unified diffs, and inline review comments.
 10. [Rates](examples/rates.json) shows the numerator and denominator of each proportion. Set `pool: true` only for disjoint groups measuring the same thing. The combined rate uses the sums of both counts.
@@ -120,6 +139,7 @@ effect-visual schema
 17. [Map](examples/map.json) plots latitude and longitude against optional local outlines.
 18. [Variants](examples/variants.json) compares editable interface proposals. Select a preview to change its text, layout or emphasis.
 19. [Simulation](examples/simulation.json) lets you rotate and tilt a 3D view and scrub through circular orbits or motion with constant acceleration.
+20. [Figure](examples/derivation.json) pairs drawings, equations and text in a continuous explanation.
 
 ## Check the conclusion
 

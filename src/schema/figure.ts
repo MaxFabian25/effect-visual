@@ -1,0 +1,145 @@
+import { Schema } from "effect"
+
+const text = Schema.String.check(Schema.isPattern(/\S/u))
+const between = (minimum: number, maximum: number) =>
+  Schema.Finite.check(Schema.isBetween({ minimum, maximum }))
+
+const paint = Schema.Literals([
+  "ink",
+  "muted",
+  "accent",
+  "ok",
+  "warn",
+  "paper",
+  "tint",
+  "none"
+])
+export type FigurePaint = typeof paint.Type
+
+const parameters = new Map([
+  ["M", 2],
+  ["L", 2],
+  ["H", 1],
+  ["V", 1],
+  ["C", 6],
+  ["S", 4],
+  ["Q", 4],
+  ["T", 2],
+  ["A", 7],
+  ["Z", 0]
+])
+
+const pathData = Schema.String.check(
+  Schema.makeFilter((d) => {
+    const invalid =
+      "Use SVG path data beginning with a move and containing complete drawing commands."
+    if (!/^[ \t\r\n]*[Mm][ \t\r\n,+.\da-zA-Z-]*$/u.test(d)) return invalid
+    const number = /\s*(?:,\s*)?([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/uy
+    const flag = /\s*(?:,\s*)?([01])/uy
+    let draws = false
+    for (const part of d.trim().split(/(?=[MLHVCSQTAZ])/iu)) {
+      const command = part.charAt(0).toUpperCase()
+      const size = parameters.get(command)
+      const args = part.slice(1).trim()
+      if (size === undefined || args.startsWith(",")) return invalid
+      if (size === 0) {
+        if (args) return invalid
+        continue
+      }
+      let offset = 0
+      let count = 0
+      while (offset < args.length) {
+        const index = count % size
+        const token =
+          command === "A" && (index === 3 || index === 4) ? flag : number
+        token.lastIndex = offset
+        const match = token.exec(args)
+        if (!match) return invalid
+        const value = Number(match[1])
+        if (!Number.isFinite(Math.fround(value))) return invalid
+        if (command === "A" && index < 2 && value < 0) return invalid
+        offset = token.lastIndex
+        count++
+      }
+      if (!count || count % size) return invalid
+      if (command !== "M" || count > 2) draws = true
+    }
+    return draws || invalid
+  })
+)
+
+const path = Schema.Struct({
+  d: pathData,
+  stroke: Schema.optionalKey(paint),
+  fill: Schema.optionalKey(paint),
+  width: Schema.optionalKey(between(0.5, 12)),
+  dash: Schema.optionalKey(Schema.Boolean)
+}).check(
+  Schema.makeFilter(
+    ({ stroke, fill = "none" }) =>
+      stroke !== "none" || fill !== "none" || "Give each path a stroke or fill."
+  )
+)
+
+const drawing = Schema.Struct({
+  alt: text,
+  paths: Schema.NonEmptyArray(path),
+  labels: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        x: between(0, 320),
+        y: between(0, 400),
+        text,
+        anchor: Schema.optionalKey(Schema.Literals(["start", "middle", "end"]))
+      })
+    )
+  ),
+  notes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        x: between(10, 310),
+        y: between(10, 390),
+        label: text,
+        text
+      })
+    )
+  )
+})
+export type FigureDrawing = typeof drawing.Type
+
+const description = { label: text, caption: text }
+const frame = Schema.Union([
+  Schema.Struct({
+    ...description,
+    drawing,
+    equation: Schema.optionalKey(text)
+  }),
+  Schema.Struct({
+    ...description,
+    equation: text,
+    drawing: Schema.optionalKey(drawing)
+  })
+])
+
+export const FigureBlockSchema = Schema.TaggedStruct("Figure", {
+  title: text,
+  subtitle: Schema.optionalKey(text),
+  layout: Schema.Literals(["sequence", "parallel"]),
+  height: between(80, 400),
+  frames: Schema.NonEmptyArray(frame)
+}).check(
+  Schema.makeFilter(({ frames, height }) => {
+    for (const [index, item] of frames.entries()) {
+      if (
+        item.drawing?.labels?.some((label) => label.y > height) ||
+        item.drawing?.notes?.some((note) => note.y + 10 > height)
+      )
+        return {
+          path: ["frames", index, "drawing"],
+          issue: "Keep labels and numbered markers inside the drawing."
+        }
+    }
+    return undefined
+  })
+)
+export type FigureBlock = typeof FigureBlockSchema.Type

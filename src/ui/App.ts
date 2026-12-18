@@ -13,6 +13,7 @@ import { ScatterView } from "./ScatterView.js"
 import { RequestsView } from "./RequestsView.js"
 import { ConnectedView } from "./ConnectedView.js"
 import { LinkedView } from "./LinkedView.js"
+import { renderFigure } from "./FigureView.js"
 import { IllustrationView } from "./IllustrationView.js"
 import { FlowView } from "./FlowView.js"
 import { MapView } from "./MapView.js"
@@ -63,6 +64,7 @@ const renderBlock = (
       Requests: (b) => RequestsView(h, { key, props: { block: b } }),
       Connected: (b) => ConnectedView(h, { key, props: { block: b } }),
       Linked: (b) => LinkedView(h, { key, props: { block: b } }),
+      Figure: (b) => !import.meta.env.EV_OMIT_FIGURE && renderFigure(h, b),
       Illustration: (b) =>
         !import.meta.env.EV_OMIT_SCENES &&
         IllustrationView(h, { key, props: { block: b } }),

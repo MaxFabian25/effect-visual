@@ -41,6 +41,11 @@ const SCHEMA_OVERVIEW = {
   },
   blocks: [
     {
+      tag: "Figure",
+      description:
+        "Show every step in sequence or compare parallel frames. Supply title, layout (sequence or parallel), height (80 to 400) and frames. Each frame has a label, a caption and a drawing, an equation or both. Drawings use alt text, SVG paths on a shared 320-unit width, optional labels and numbered notes."
+    },
+    {
       tag: "Graph",
       description:
         "Directed node/edge architecture or dependency graph with pan/zoom and blast-radius focus"

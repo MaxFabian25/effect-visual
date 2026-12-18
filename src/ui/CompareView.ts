@@ -44,11 +44,13 @@ const deltaCell = (h: Html.H<typeof CompareMessage.Type>, row: CompareRow) => {
   if (typeof row.before !== "number" || typeof row.after !== "number") {
     return h.td
       .class("ev-num")
+      .attr("data-heading", "Delta")
       .children(row.before === row.after ? "—" : "Changed")
   }
   const diff = difference(row.after, row.before)
   return h.td
     .class("ev-num", deltaClass(diff, row.higherIsBetter))
+    .attr("data-heading", "Delta")
     .children(
       formatDifference(diff, row.unit),
       row.showRelativeChange === true &&
@@ -77,7 +79,7 @@ export const CompareView = CompareDef.make({
     const beforeLabel = block.beforeLabel ?? "Before"
     const afterLabel = block.afterLabel ?? "After"
 
-    return h.section.class("ev-panel").children(
+    return h.section.class("ev-panel ev-compare").children(
       h.div
         .class("ev-panel-head")
         .children(
@@ -127,54 +129,38 @@ export const CompareView = CompareDef.make({
               .children(afterLabel)
           )
       ),
-      h.div.class("ev-table-wrap").children(
-        h.table.class("ev-table").children(
+      h.table
+        .class("ev-table")
+        .attr(
+          "data-view",
+          model.mode === "overlay" ? model.overlaySide : "both"
+        )
+        .children(
           h.thead.children(
-            model.mode === "side-by-side"
-              ? h.tr.children(
-                  h.th("Metric"),
-                  h.th.class("ev-num").children(beforeLabel),
-                  h.th.class("ev-num").children(afterLabel),
-                  h.th.class("ev-num").children("Delta")
-                )
-              : h.tr.children(
-                  h.th("Metric"),
-                  h.th
-                    .class("ev-num")
-                    .children(
-                      model.overlaySide === "before" ? beforeLabel : afterLabel
-                    ),
-                  h.th.class("ev-num").children("Delta")
-                )
+            h.tr.children(
+              h.th("Metric"),
+              h.th.class("ev-num").children(beforeLabel),
+              h.th.class("ev-num").children(afterLabel),
+              h.th.class("ev-num").children("Delta")
+            )
           ),
           h.tbody.children(
-            ...block.rows.map((row) => {
-              const delta = deltaCell(h, row)
-              if (model.mode === "side-by-side") {
-                return h.tr.children(
-                  h.td(row.label),
-                  h.td
-                    .class("ev-num")
-                    .children(formatCellValue(row.before, row.unit)),
-                  h.td
-                    .class("ev-num")
-                    .children(formatCellValue(row.after, row.unit)),
-                  delta
-                )
-              }
-              const activeVal =
-                model.overlaySide === "before" ? row.before : row.after
-              return h.tr.children(
-                h.td(row.label),
+            ...block.rows.map((row) =>
+              h.tr.children(
+                h.th.attr("scope", "row").children(row.label),
                 h.td
                   .class("ev-num")
-                  .children(formatCellValue(activeVal, row.unit)),
-                delta
+                  .attr("data-heading", beforeLabel)
+                  .children(formatCellValue(row.before, row.unit)),
+                h.td
+                  .class("ev-num")
+                  .attr("data-heading", afterLabel)
+                  .children(formatCellValue(row.after, row.unit)),
+                deltaCell(h, row)
               )
-            })
+            )
           )
         )
-      )
     )
   }
 })

@@ -50,6 +50,7 @@ export const MapView = Html.component({
             .attrs({
               type: "button",
               "aria-label": `Locate ${block.places[index]?.label ?? ""}`,
+              "aria-describedby": h.id("detail", index),
               "aria-pressed": model.selected === index ? "true" : "false",
               style: `left:${String(x / 6)}%;top:${String(y / 3.6)}%`
             })
@@ -61,28 +62,31 @@ export const MapView = Html.component({
       h.div.class("ev-scene-list").children(
         ...block.places.map((place, index) => {
           const coordinateId = h.id("coordinates", index)
+          const detailId = h.id("detail", index)
           return h.button
             .attrs({
               type: "button",
               "aria-label": `${String(index + 1)}. ${place.label}`,
-              "aria-describedby": coordinateId,
+              "aria-describedby": `${coordinateId} ${detailId}`,
               "aria-pressed": model.selected === index ? "true" : "false"
             })
             .on("click", Message.Selected({ index }))
             .children(
               h.span.class("ev-mono").children(String(index + 1)),
-              h.span.children(place.label),
+              h.span.attr("data-ev-first-read", "").children(place.label),
               h.span
                 .class("ev-mono")
                 .id(coordinateId)
-                .children(coordinates(place))
+                .attr("data-ev-first-read", "")
+                .children(coordinates(place)),
+              h.span
+                .id(detailId)
+                .class("ev-place-detail")
+                .attr("data-ev-first-read", "")
+                .children(place.detail)
             )
         })
       ),
-      h.p
-        .class("ev-scene-note")
-        .attr("role", "status")
-        .children(selected.detail),
       ScenarioCopy(h, {
         key: "copy",
         props: {
