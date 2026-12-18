@@ -21,42 +21,39 @@ export const IllustrationView = Html.component({
       h.h2.class("ev-title").children(block.title),
       block.subtitle !== undefined &&
         h.p.class("ev-sub").children(block.subtitle),
-      h.div
+      h.ol
         .class("ev-drawing", block.steps.length > 4 && "ev-drawing-long")
-        .attrs({ role: "group", "aria-label": block.ariaLabel })
+        .attr("aria-label", block.ariaLabel)
         .children(
-          ...block.steps.flatMap((step, index) => {
+          ...block.steps.map((step, index) => {
             const label = `${String(index + 1)}. ${step.label}`
             const contentId = h.id("contents", index)
-            return [
+            const detailId = h.id("detail", index)
+            return h.li.children(
               h.button
-                .key(contentId)
                 .attrs({
                   type: "button",
                   "aria-label": label,
                   "aria-pressed": model.selected === index ? "true" : "false",
-                  "aria-describedby": contentId
+                  "aria-describedby": `${contentId} ${detailId}`
                 })
                 .on("click", Message.Selected({ index }))
                 .children(
-                  h.strong.children(label),
+                  h.strong.attr("data-ev-first-read", "").children(label),
                   h.span
                     .class("ev-object", `ev-object-${step.kind}`)
                     .id(contentId)
                     .children(
-                      ...step.contents.map((line) => h.span.children(line))
+                      ...step.contents.map((line) =>
+                        h.span.attr("data-ev-first-read", "").children(line)
+                      )
                     )
                 ),
-              model.selected === index &&
-                h.p
-                  .key("detail")
-                  .attr("role", "status")
-                  .children(
-                    h.strong.children(step.label),
-                    " ",
-                    h.span.children(step.detail)
-                  )
-            ]
+              h.p
+                .id(detailId)
+                .attr("data-ev-first-read", "")
+                .children(step.detail)
+            )
           })
         ),
       current &&

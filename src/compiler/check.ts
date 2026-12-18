@@ -443,7 +443,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     ...document.querySelectorAll('.ev-analysis')
   ];
   const byChart = charts.map(chart => Array.from(chart.querySelectorAll(evidenceSelector)));
-  const evidence = byChart.flat();
+  const firstRead = Array.from(document.querySelectorAll(
+    '[data-ev-first-read], [data-ev-frame] svg path, [data-ev-frame] svg circle, .ev-compare [data-view="both"] tbody tr > *'
+  ));
+  const evidence = byChart.flat().concat(firstRead);
   const geometry = new Map();
   if (evidence.length) {
     await new Promise(resolve => {
@@ -471,6 +474,36 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   };
 
   const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  for (const el of firstRead) {
+    if (fits(el) || (el instanceof HTMLElement && !el.textContent.trim())) continue;
+    const sample = el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
+    issues.push('First read: clipped or hidden ' + el.localName + ' "' + sample.slice(0, 64) + '"');
+  }
+  const frames = Array.from(document.querySelectorAll('[data-ev-frame]'));
+  const required = (spec.blocks || []).flatMap(block => block._tag === 'Figure' ? block.frames : []);
+  for (const [i, frame] of required.entries()) {
+    const el = frames[i];
+    const report = what => issues.push('Figure "' + frame.label + '": ' + what);
+    if (!el) {
+      report('missing frame');
+      continue;
+    }
+    const art = frame.drawing;
+    const text = [frame.label, frame.caption, frame.equation,
+      ...(art?.labels || []).map(label => label.text),
+      ...(art?.notes || []).flatMap(note => [note.label, note.text])];
+    for (const item of text) {
+      if (item && !el.textContent.includes(item)) report('missing "' + item.slice(0, 64) + '"');
+    }
+    if (!art) continue;
+    const svg = el.querySelector('svg');
+    if (svg?.getAttribute('aria-label') !== art.alt) report('missing illustration or description');
+    const paths = svg?.querySelectorAll('path');
+    if (!paths || paths.length !== art.paths.length || Array.from(paths).some(path => !path.getTotalLength()))
+      report('missing or empty drawing paths');
+    if (svg?.querySelectorAll('text').length !== (art.labels?.length || 0) + (art.notes?.length || 0))
+      report('missing drawing labels or note markers');
+  }
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
@@ -560,15 +593,17 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     }
   }
   for (const [index, chart] of charts.entries()) {
-    const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
     const clipped = byChart[index].filter((el) => !fits(el));
     if (clipped.length) {
+      const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label') || 'unnamed chart';
       const samples = clipped.slice(0, 9).map((el) => {
         const label = el.textContent.trim() || el.closest('[data-category]')?.getAttribute('data-category') || el.closest('g[tabindex]')?.lastElementChild?.textContent;
         return el.localName + (label ? ' "' + label.slice(0, 48) + '"' : '');
       });
       issues.push('Chart "' + name + '": clipped or hidden evidence (' + clipped.length + '): ' + samples.join(', '));
     }
+  }
+  for (const chart of [...charts, ...frames]) {
     const labels = Array.from(chart.querySelectorAll('svg text'), el => ({
       text: el.textContent.trim(), box: el.getBoundingClientRect()
     })).sort((a, b) => a.box.left - b.box.left);
@@ -578,7 +613,9 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         const b = labels[j];
         if (b.box.left >= a.box.right - 1) break;
         if (b.box.top < a.box.bottom - 1 && a.box.top < b.box.bottom - 1) {
-          issues.push('Chart "' + name + '": overlapping labels "' + a.text + '" and "' + b.text + '"');
+          const name = chart.getAttribute('aria-label') || chart.querySelector('.ev-bars, svg')?.getAttribute('aria-label');
+          const kind = chart.hasAttribute('data-ev-frame') ? 'Figure' : 'Chart';
+          issues.push(kind + ' "' + name + '": overlapping labels "' + a.text + '" and "' + b.text + '"');
           break collisions;
         }
       }

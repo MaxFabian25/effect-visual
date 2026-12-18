@@ -25,7 +25,8 @@ const names = [
   "illustration",
   "flow",
   "map",
-  "simulation"
+  "simulation",
+  "derivation"
 ]
 const load = async (name: string) =>
   decodeVisualDocumentSync(await Bun.file(`examples/${name}.json`).json())

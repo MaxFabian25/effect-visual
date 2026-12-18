@@ -9,6 +9,7 @@ import {
   ScatterBlockSchema
 } from "./analysis.js"
 import { RatesBlockSchema, VariantsBlockSchema } from "./comparisons.js"
+import { FigureBlockSchema } from "./figure.js"
 import {
   FlowBlockSchema,
   IllustrationBlockSchema,
@@ -497,6 +498,7 @@ export const VisualBlockSchema = Schema.Union([
   ConnectedBlockSchema,
   RequestsBlockSchema,
   LinkedBlockSchema,
+  FigureBlockSchema,
   IllustrationBlockSchema,
   FlowBlockSchema,
   MapBlockSchema,

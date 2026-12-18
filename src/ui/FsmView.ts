@@ -79,7 +79,7 @@ const layoutStates = (
     return { width, height, positions }
   }
 
-  const cols = Math.min(4, Math.ceil(Math.sqrt(count)))
+  const cols = 2
   const rows = Math.ceil(count / cols)
   const cellW = 180
   const cellH = 124
@@ -88,8 +88,8 @@ const layoutStates = (
   const width = padX * 2 + (cols - 1) * cellW
   const height = padY * 2 + (rows - 1) * cellH
   states.forEach((state, idx) => {
-    const col = idx % cols
     const row = Math.floor(idx / cols)
+    const col = row % 2 === 0 ? idx % cols : cols - 1 - (idx % cols)
     positions.set(state.id, {
       x: padX + col * cellW,
       y: padY + row * cellH
@@ -139,9 +139,6 @@ const arrowHeadPoints = (tip: Point, from: Point): string => {
     `${String(baseX - px * halfW)},${String(baseY - py * halfW)}`
   ].join(" ")
 }
-
-const estimatePillWidth = (text: string): number =>
-  Math.max(40, text.length * 7.2 + 14)
 
 interface EventChip {
   readonly key: string
@@ -250,9 +247,17 @@ export const FsmView = FsmDef.make({
   view: (h, model) => {
     const { block } = h.props
     const stateMap = new Map<string, FsmState>()
+    const outgoing = new Map<
+      string,
+      Array<{ transition: FsmTransition; index: number }>
+    >()
     for (const s of block.states) {
       stateMap.set(s.id, s)
+      outgoing.set(s.id, [])
     }
+    block.transitions.forEach((transition, index) =>
+      outgoing.get(transition.from)?.push({ transition, index })
+    )
     const currentStateObj = stateMap.get(model.currentState)
     const lastEntry = model.history[model.history.length - 1]
     const chips = buildEventChips(block.transitions, model.currentState)
@@ -279,10 +284,9 @@ export const FsmView = FsmDef.make({
       if (pFrom === undefined || pTo === undefined) return false as const
 
       const isLegal = t.from === model.currentState
-      const stroke = isLegal ? "var(--ev-accent)" : "var(--ev-border-strong)"
+      const stroke = isLegal ? "var(--ev-accent)" : "var(--ev-fg-muted)"
       const strokeW = isLegal ? "2" : "1.5"
-      const labelText =
-        t.guard !== undefined ? `${t.event} [${t.guard}]` : t.event
+      const labelText = String(index + 1)
 
       if (t.from === t.to) {
         const seen = selfLoopSeen.get(t.from) ?? 0
@@ -379,7 +383,7 @@ export const FsmView = FsmDef.make({
       )
     })
 
-    return h.section.class("ev-panel").children(
+    return h.section.class("ev-panel ev-system ev-fsm").children(
       h.div
         .class("ev-panel-head")
         .children(
@@ -389,6 +393,144 @@ export const FsmView = FsmDef.make({
               h.p.class("ev-sub").children(block.subtitle)
           )
         ),
+      h.div
+        .class("ev-canvas ev-fit")
+        .attr("style", `--ev-diagram-width: ${String(width)}px`)
+        .children(
+          h.svg
+            .attrs({
+              width: String(width),
+              height: String(height),
+              viewBox: `0 0 ${String(width)} ${String(height)}`,
+              role: "img",
+              "aria-label": block.ariaLabel
+            })
+            .children(
+              h.g.children(...edgeElements),
+              h.g.children(
+                ...block.states.map((state) => {
+                  const pos = positions.get(state.id)
+                  if (pos === undefined) return false as const
+                  const isActive = state.id === model.currentState
+                  const isInitial = state.id === block.initial
+                  const palette = isActive
+                    ? toneColors(state.tone ?? "accent")
+                    : toneColors(state.tone)
+                  const x = pos.x - NODE_W / 2
+                  const y = pos.y - NODE_H / 2
+                  return h.g.children(
+                    isActive &&
+                      h.rect.attrs({
+                        x: String(x - 4),
+                        y: String(y - 4),
+                        width: String(NODE_W + 8),
+                        height: String(NODE_H + 8),
+                        rx: "13",
+                        fill: "none",
+                        stroke: palette.stroke,
+                        "stroke-width": "1.5",
+                        "stroke-dasharray": "4 3"
+                      }),
+                    h.rect.attrs({
+                      x: String(x),
+                      y: String(y),
+                      width: String(NODE_W),
+                      height: String(NODE_H),
+                      rx: "10",
+                      fill: palette.fill,
+                      stroke: palette.stroke,
+                      "stroke-width": isActive ? "2.5" : "1.5"
+                    }),
+                    isInitial &&
+                      h.circle.attrs({
+                        cx: String(x + 12),
+                        cy: String(pos.y),
+                        r: "4",
+                        fill: palette.stroke
+                      }),
+                    h.svgText
+                      .attrs({
+                        x: String(pos.x + (isInitial ? 4 : 0)),
+                        y: String(pos.y + 4),
+                        "text-anchor": "middle",
+                        "font-size": "13",
+                        "font-weight": isActive ? "600" : "500",
+                        fill: palette.text
+                      })
+                      .children(state.label)
+                  )
+                })
+              ),
+              h.g.children(
+                ...edgeLabels.map((lbl) => {
+                  return h.g.children(
+                    h.circle.attrs({
+                      cx: String(lbl.x),
+                      cy: String(lbl.y),
+                      r: "14",
+                      fill: lbl.isLegal
+                        ? "var(--ev-accent-tint)"
+                        : "var(--ev-code-bg)",
+                      stroke: lbl.isLegal
+                        ? "var(--ev-accent)"
+                        : "var(--ev-hairline)",
+                      "stroke-width": "1"
+                    }),
+                    h.svgText
+                      .attrs({
+                        x: String(lbl.x),
+                        y: String(lbl.y),
+                        "dominant-baseline": "central",
+                        "text-anchor": "middle",
+                        "font-size": "12",
+                        "font-weight": lbl.isLegal ? "600" : "500",
+                        fill: lbl.isLegal
+                          ? "var(--ev-accent-text)"
+                          : "var(--ev-fg)"
+                      })
+                      .children(lbl.text)
+                  )
+                })
+              )
+            )
+        ),
+      h.dl.class("ev-guide").children(
+        ...block.states.map((state) =>
+          h.div
+            .attr(
+              "aria-current",
+              state.id === model.currentState ? "true" : "false"
+            )
+            .children(
+              h.dt.children(
+                h.strong.attr("data-ev-first-read", "").children(state.label),
+                state.id === block.initial &&
+                  h.span.class("ev-route").children("Initial state")
+              ),
+              h.dd.children(
+                state.desc !== undefined &&
+                  h.p.attr("data-ev-first-read", "").children(state.desc),
+                ...(outgoing.get(state.id) ?? []).map(
+                  ({ transition, index }) => {
+                    const { event, to, guard, action } = transition
+                    return h.p
+                      .class("ev-transition")
+                      .children(
+                        h.span.class("ev-mono").children(String(index + 1)),
+                        h.span
+                          .attr("data-ev-first-read", "")
+                          .children(
+                            `${event}${guard ? " if " + guard : ""} → ${stateMap.get(to)?.label ?? to}`
+                          ),
+                        action !== undefined &&
+                          h.span.attr("data-ev-first-read", "").children(action)
+                      )
+                  }
+                )
+              )
+            )
+        )
+      ),
       h.div.class("ev-toolbar").children(
         h.div.class("ev-toolbar-group").children(
           h.span
@@ -424,140 +566,25 @@ export const FsmView = FsmDef.make({
             .children("Reset")
         )
       ),
-      h.div.class("ev-canvas").children(
-        h.svg
-          .attrs({
-            width: String(width),
-            height: String(height),
-            viewBox: `0 0 ${String(width)} ${String(height)}`,
-            role: "img",
-            "aria-label": block.ariaLabel
-          })
+      lastEntry !== undefined &&
+        h.div
+          .class("ev-trace")
+          .attr("role", "status")
           .children(
-            h.g.children(...edgeElements),
-            h.g.children(
-              ...block.states.map((state) => {
-                const pos = positions.get(state.id)
-                if (pos === undefined) return false as const
-                const isActive = state.id === model.currentState
-                const isInitial = state.id === block.initial
-                const palette = isActive
-                  ? toneColors(state.tone ?? "accent")
-                  : toneColors(state.tone)
-                const x = pos.x - NODE_W / 2
-                const y = pos.y - NODE_H / 2
-                return h.g.children(
-                  isActive &&
-                    h.rect.attrs({
-                      x: String(x - 4),
-                      y: String(y - 4),
-                      width: String(NODE_W + 8),
-                      height: String(NODE_H + 8),
-                      rx: "13",
-                      fill: "none",
-                      stroke: palette.stroke,
-                      "stroke-width": "1.5",
-                      "stroke-dasharray": "4 3"
-                    }),
-                  h.rect.attrs({
-                    x: String(x),
-                    y: String(y),
-                    width: String(NODE_W),
-                    height: String(NODE_H),
-                    rx: "10",
-                    fill: palette.fill,
-                    stroke: palette.stroke,
-                    "stroke-width": isActive ? "2.5" : "1.5"
-                  }),
-                  isInitial &&
-                    h.circle.attrs({
-                      cx: String(x + 12),
-                      cy: String(pos.y),
-                      r: "4",
-                      fill: palette.stroke
-                    }),
-                  h.svgText
-                    .attrs({
-                      x: String(pos.x + (isInitial ? 4 : 0)),
-                      y: String(pos.y + 4),
-                      "text-anchor": "middle",
-                      "font-size": "13",
-                      "font-weight": isActive ? "600" : "500",
-                      fill: palette.text
-                    })
-                    .children(state.label)
-                )
-              })
-            ),
-            h.g.children(
-              ...edgeLabels.map((lbl) => {
-                const pillW = estimatePillWidth(lbl.text)
-                return h.g.children(
-                  h.rect.attrs({
-                    x: String(lbl.x - pillW / 2),
-                    y: String(lbl.y - 10),
-                    width: String(pillW),
-                    height: "20",
-                    rx: "5",
-                    fill: lbl.isLegal
-                      ? "var(--ev-accent-tint)"
-                      : "var(--ev-code-bg)",
-                    stroke: lbl.isLegal
-                      ? "var(--ev-accent)"
-                      : "var(--ev-hairline)",
-                    "stroke-width": "1"
-                  }),
-                  h.svgText
-                    .attrs({
-                      x: String(lbl.x),
-                      y: String(lbl.y + 4),
-                      "text-anchor": "middle",
-                      "font-size": "12",
-                      "font-weight": lbl.isLegal ? "600" : "500",
-                      fill: lbl.isLegal
-                        ? "var(--ev-accent-text)"
-                        : "var(--ev-fg)"
-                    })
-                    .children(lbl.text)
-                )
-              })
-            )
-          )
-      ),
-      h.div
-        .class("ev-inspector")
-        .children(
-          h.div.children(
-            h.strong(currentStateObj?.label ?? model.currentState),
-            currentStateObj?.desc !== undefined && ` — ${currentStateObj.desc}`
-          ),
-          lastEntry !== undefined &&
-            h.div
-              .class("ev-badges")
-              .children(
-                lastEntry.guard !== undefined &&
-                  h.span
-                    .class("ev-badge")
-                    .children(`guard: ${lastEntry.guard}`),
-                lastEntry.action !== undefined &&
-                  h.span
-                    .class("ev-badge", "ev-badge-ok")
-                    .children(`action: ${lastEntry.action}`)
-              )
-        ),
-      h.div
-        .class("ev-trace")
-        .children(
-          h.span
-            .class("ev-trace-step")
-            .children(stateMap.get(block.initial)?.label ?? block.initial),
-          ...model.history.flatMap((entry) => [
-            h.span.children(`—${entry.event}→`),
             h.span
               .class("ev-trace-step")
-              .children(stateMap.get(entry.to)?.label ?? entry.to)
-          ])
-        )
+              .children(stateMap.get(block.initial)?.label ?? block.initial),
+            ...model.history.flatMap((entry) => [
+              h.span.children(`—${entry.event}→`),
+              h.span
+                .class("ev-trace-step")
+                .children(stateMap.get(entry.to)?.label ?? entry.to)
+            ]),
+            lastEntry.guard !== undefined &&
+              h.span.children(`guard: ${lastEntry.guard}`),
+            lastEntry.action !== undefined &&
+              h.span.children(`action: ${lastEntry.action}`)
+          )
     )
   }
 })

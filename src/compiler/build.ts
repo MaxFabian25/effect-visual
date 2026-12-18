@@ -84,6 +84,7 @@ const bundleClientEntry = (
     tags.has("Map") ||
     tags.has("Simulation")
   const define = {
+    "import.meta.env.EV_OMIT_FIGURE": String(!tags.has("Figure")),
     "import.meta.env.EV_OMIT_WORKBENCH": String(!tags.has("PrWorkbench")),
     "import.meta.env.EV_OMIT_SCENES": String(!scenes)
   }
@@ -190,7 +191,7 @@ export const compileVisualDocument = (
     const css = [
       yield* embedFont("geist", "Geist"),
       yield* embedFont("geist-mono", "Geist Mono"),
-      generateVisualStylesheet()
+      generateVisualStylesheet(doc.blocks)
     ].join("\n")
     const safeBundle = yield* bundleClientEntry(doc)
     const safeJson = safeJsonForScript(doc)

@@ -164,13 +164,15 @@ test("the projection keeps the date line together and fits coastlines and single
   expect(pins[0]).toEqual(pins[1])
 })
 
-test("a map pin and its list entry select the same place and explanation", () => {
+test("the map shows every explanation before selecting a pin or a list entry", () => {
   const block = Schema.decodeUnknownSync(MapBlockSchema, {
     onExcessProperty: "error"
   })(map.blocks[0])
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(MapView, { block })
     scene
+      .expect(Locator.text("Unload the classroom kits after the crossing."))
+      .toExist()
       .click(button("Locate School"))
       .expect(button("3. School"))
       .toHaveAttribute("aria-pressed", "true")
@@ -181,6 +183,8 @@ test("a map pin and its list entry select the same place and explanation", () =>
       .toHaveAttribute("aria-pressed", "true")
       .expect(button("Locate School"))
       .toHaveAttribute("aria-pressed", "false")
+      .expect(Locator.text("Unload the classroom kits after the crossing."))
+      .toExist()
   }).pipe(Effect.scoped, Effect.runSync)
 })
 
@@ -223,13 +227,19 @@ test("the selected flow identifies its two denominators without hiding other amo
   }).pipe(Effect.scoped, Effect.runSync)
 })
 
-test("the connected illustration shows the stored fields and explains the selected step", () => {
+test("the illustration explains every object while selection marks one to copy", () => {
   const block = Schema.decodeUnknownSync(IllustrationBlockSchema, {
     onExcessProperty: "error"
   })(illustration.blocks[0])
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(IllustrationView, { block })
     scene
+      .expect(
+        Locator.text(
+          "The page displays the stored row. Changing the page alone would not preserve the note."
+        )
+      )
+      .toExist()
       .expect(Locator.text("note: null"))
       .toExist()
       .expect(button("1. Order editor"))
@@ -239,6 +249,12 @@ test("the connected illustration shows the stored fields and explains the select
       .toHaveAttribute("aria-pressed", "false")
       .expect(button("2. save.ts"))
       .toHaveAttribute("aria-pressed", "true")
+      .expect(
+        Locator.text(
+          "The editor sends order 42 and the note ‘Call first’ to save.ts."
+        )
+      )
+      .toExist()
       .expect(
         Locator.text(
           "The write call omits the note. The database never receives ‘Call first’."
