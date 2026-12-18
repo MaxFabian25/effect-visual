@@ -108,7 +108,9 @@ export const checkRetry = (
       ?.getAttribute("aria-live") !== "polite"
   )
     report("description")
-  let marker: number | undefined
+  const origins: number[] = []
+  const gridRounding = 1 / 64
+  let scale: { fraction: number; pixelsPerCount: number } | undefined
   for (const [i, { name, counts, description }] of readings.entries()) {
     const row = rows[i]
     if (
@@ -127,20 +129,24 @@ export const checkRetry = (
         continue
       }
       const { left, width } = lane.getBoundingClientRect()
-      const fraction = (target.left - left) / width
-      marker ??= fraction
-      const unit = (marker * width) / goal
+      const span = target.left - left
+      const fraction = span / width
+      scale ??= { fraction, pixelsPerCount: span / goal }
+      origins[j] ??= left
       const bar = lane.querySelector("rect")?.getBoundingClientRect()
       const tolerance = width * 0.00001
+      const scaleTolerance = gridRounding + tolerance
       if (
-        !Number.isFinite(unit) ||
-        unit <= 0 ||
-        Math.abs(fraction - marker) > 0.00001 ||
+        !Number.isFinite(fraction) ||
+        fraction <= 0 ||
+        Math.abs(fraction - scale.fraction) > 0.00001 ||
+        Math.abs(left - origins[j]) > tolerance ||
+        Math.abs(span - goal * scale.pixelsPerCount) > scaleTolerance ||
         (count === 0
           ? bar !== undefined
           : !bar ||
             Math.abs(bar.left - left) > tolerance ||
-            Math.abs(bar.width - count * unit) > tolerance)
+            Math.abs(bar.width - count * scale.pixelsPerCount) > scaleTolerance)
       )
         report(`bar for ${name}`)
     }
