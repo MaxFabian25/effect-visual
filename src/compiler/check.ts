@@ -461,7 +461,7 @@ const runAgentBrowser = (
 const BROWSER_AUDIT_SCRIPT = `(async () => {
   const model = JSON.parse(document.getElementById('ev-model-json')?.textContent || 'null')?.model;
   const retry = model?._tag === 'Timeout';
-  const inspect = async (policy = 0) => {
+  const inspect = async (policy = 0, selected = -1) => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
@@ -491,7 +491,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     '.ev-compare [data-view="after"] tbody tr > :not(:nth-child(2))'
   ].join(', ')));
   if (retry) {
-    for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p'))
+    for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p, .ev-choices button, .ev-chart-readout output, .ev-legend-item'))
       firstRead.add(el);
   }
   for (const part of Array.from(firstRead)) {
@@ -621,7 +621,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   }
   const figures = (spec.blocks || []).filter(b => b._tag === 'Figure');
   issues.push(...(${checkFigures.toString()})(figures, showsContent, color => parseColor(color)[3] > 0));
-  if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy));
+  if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy, selected));
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
@@ -879,6 +879,26 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   return { width: innerWidth, scheme: isDark ? 'dark' : 'light', issues, mountedHtml: root ? root.outerHTML : '' };
   };
   const start = await inspect();
+  const checkChange = async (policy, selected) => {
+    const trial = await inspect(policy, selected);
+    for (const issue of trial.issues) {
+      const after = 'After interaction: ' + issue;
+      if (!start.issues.includes(issue) && !start.issues.includes(after)) start.issues.push(after);
+    }
+  };
+  if (retry) {
+    for (const policy of [0, 1, 2]) {
+      if (policy !== 0) {
+        document.querySelectorAll('.ev-choices [role=radio]')[policy]?.click();
+        await checkChange(policy, -1);
+      }
+      for (const [button, selected] of [[0, 0], [1, 1], [1, -1]]) {
+        document.querySelectorAll('.ev-bar-row')[button]?.click();
+        await checkChange(policy, selected);
+      }
+    }
+    return start;
+  }
   let changed = false;
   for (const panel of document.querySelectorAll('.ev-panel')) {
     const button = panel.querySelector('.ev-choices [role=radio][aria-checked=false], .ev-controls .ev-toggle, .ev-design[aria-pressed=false], .ev-analysis button[aria-pressed=false]');
@@ -894,17 +914,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     } else continue;
     changed = true;
   }
-  const checkChange = async (policy) => {
-    const trial = await inspect(policy);
-    for (const issue of trial.issues) {
-      if (!start.issues.includes(issue)) start.issues.push('After interaction: ' + issue);
-    }
-  };
-  if (changed) await checkChange(1);
-  if (retry) {
-    document.querySelectorAll('.ev-choices [role=radio]')[2]?.click();
-    await checkChange(2);
-  }
+  if (changed) await checkChange();
   return start;
 })()`
 

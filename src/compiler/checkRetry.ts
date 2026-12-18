@@ -4,7 +4,8 @@ import type { PlaygroundBlock } from "../schema/index.js"
 export const checkRetry = (
   { initial, add }: typeof TimeoutSchema.Type,
   trial: PlaygroundBlock | undefined,
-  policy: number
+  policy: number,
+  selected: number
 ) => {
   const control = trial?.controls[0]
   const chart = trial?.chart
@@ -15,7 +16,9 @@ export const checkRetry = (
   const report = (error: string) => {
     issues.push(`Retry "${choice}": incorrect ${error}`)
   }
-  const buttons = document.querySelectorAll(".ev-choices [role=radio]")
+  const panel = document.querySelector(".ev-trial-head")?.closest(".ev-panel")
+  if (!panel) return ["Missing retry panel"]
+  const buttons = panel.querySelectorAll(".ev-choices [role=radio]")
   if (
     buttons.length !== control.options.length ||
     control.options.some(
@@ -26,42 +29,97 @@ export const checkRetry = (
   )
     report("policy")
   const goal = initial + add
-  const rows = document.querySelectorAll(".ev-bar-row")
-  const results = document.querySelectorAll(".ev-result .ev-kpi")
   const format = (n: number) => n.toLocaleString("en-US")
-  let marker: number | undefined
-  if (
-    document.querySelector(".ev-result p")?.textContent !==
-    trial.feedback?.[policy]?.text
-  )
-    report("feedback")
-
-  for (const [i, name] of chart.categories.entries()) {
+  const goalText = format(goal)
+  const headers = chart.series.map((s) => s.name)
+  const readings = chart.categories.map((name, i) => {
     const saved = i === 0 ? initial : goal
     const after = policy === 1 ? goal : saved + add
-    const values = [saved, after]
-    const result = results[i]
-    if (
-      result?.querySelector("dt")?.textContent !== trial.outputs[i]?.label ||
-      result?.querySelector("dd")?.textContent !== format(after)
+    const counts = [saved, after]
+    const values = counts.map(format)
+    const changes = counts.map((n) =>
+      n === goal
+        ? "matches"
+        : `${format(Math.abs(n - goal))} ${n > goal ? "above" : "below"}`
     )
-      report(`result for ${name}`)
+    const describe = (parts: string[]) =>
+      parts.map((value, j) => `${headers[j]} ${value}`).join(" · ")
+    return {
+      name,
+      counts,
+      cells: [name, ...values],
+      result: [trial.outputs[i]?.label ?? "", format(after)],
+      description: `${name}: ${describe(values)}`,
+      comparison: `${name} vs ${goalText}: ${describe(changes)}`
+    }
+  })
+
+  const checkText = (part: string, selector: string, expected: string[]) => {
+    const elements = panel.querySelectorAll(selector)
+    if (
+      elements.length !== expected.length ||
+      expected.some(
+        (value, i) =>
+          elements[i]?.textContent !== value ||
+          elements[i]?.closest('[aria-hidden="true"]')
+      )
+    )
+      report(part)
+  }
+  checkText("heading", ".ev-title, .ev-field-label", [
+    trial.title,
+    control.label
+  ])
+  checkText(
+    "result",
+    ".ev-result dt, .ev-result dd",
+    readings.flatMap((r) => r.result)
+  )
+  checkText("feedback", ".ev-result p", [trial.feedback?.[policy]?.text ?? ""])
+  checkText("target", ".ev-legend-item", [
+    `${chart.referenceLine?.label}: ${goalText}`
+  ])
+  const table = [...headers, ...readings.flatMap((r) => r.cells)]
+  checkText(
+    "readings",
+    ".ev-bars-head > span, .ev-category, .ev-measure",
+    table
+  )
+  checkText("comparison", ".ev-chart-readout output", [
+    readings[selected]?.comparison ??
+      `Select a row to compare with ${goalText}.`
+  ])
+  checkText("table", ".ev-table caption, .ev-table th, .ev-table td", [
+    chart.ariaLabel,
+    "Category",
+    ...table
+  ])
+
+  const rows = panel.querySelectorAll(".ev-bar-row")
+  if (
+    rows.length !== readings.length ||
+    panel.querySelector(".ev-bars")?.getAttribute("aria-label") !==
+      chart.ariaLabel ||
+    panel.querySelector(
+      "[aria-label]:not(.ev-bars, .ev-bar-row), [aria-labelledby]:not(.ev-choices)"
+    ) ||
+    panel
+      .querySelector(".ev-chart-readout output")
+      ?.getAttribute("aria-live") !== "polite"
+  )
+    report("description")
+  let marker: number | undefined
+  for (const [i, { name, counts, description }] of readings.entries()) {
     const row = rows[i]
-    const readings = values.map(
-      (value, j) => `${chart.series[j]?.name ?? ""} ${format(value)}`
-    )
     if (
-      row?.getAttribute("aria-label") !== `${name}: ${readings.join(" · ")}` ||
-      row?.hasAttribute("aria-labelledby") ||
+      row?.getAttribute("aria-label") !== description ||
+      row?.getAttribute("aria-pressed") !== String(i === selected) ||
       row?.closest('[aria-hidden="true"]')
     )
       report(`description for ${name}`)
     if (!row) continue
     const lanes = row.querySelectorAll("svg")
-    const labels = row.querySelectorAll(".ev-measure")
-    for (const [j, count] of values.entries()) {
-      if (labels[j]?.textContent !== format(count))
-        report(`reading for ${name}`)
+    for (const [j, count] of counts.entries()) {
       const lane = lanes[j]
       const target = lane?.querySelector(".ev-target")?.getBoundingClientRect()
       if (!lane || !target) {

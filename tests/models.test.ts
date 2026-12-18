@@ -97,7 +97,7 @@ test.skipIf(Bun.which("agent-browser") === null)(
 )
 
 test.skipIf(Bun.which("agent-browser") === null)(
-  "check the visible and accessible retry counts and the measured bars for every policy",
+  "check the visible and accessible retry counts, comparisons and measured bars for every policy",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "ev-retry-"))
     try {
@@ -120,6 +120,14 @@ test.skipIf(Bun.which("agent-browser") === null)(
             const selected = document.querySelector('[role=radio][aria-checked=true]')?.textContent;
             const row = document.querySelector('.ev-bar-row[data-category="Lost reply"]');
             if (!row) return;
+            const legend = document.querySelector('.ev-legend-item');
+            const readout = document.querySelector('.ev-chart-readout output');
+            if (selected === 'No record' && legend.textContent === 'Intended result: 7')
+              legend.lastChild.nodeValue = 'Intended result: 9';
+            if (selected === 'Same ID' && readout.textContent === 'Select a row to compare with 7.')
+              readout.textContent = 'Select a row to compare with 9.';
+            if (selected === 'New ID' && readout.textContent.startsWith('Lost reply vs 7:'))
+              readout.textContent = 'Lost reply vs 9: At timeout 2 below · After retry matches';
             if (selected === 'No record') {
               const result = document.querySelectorAll('.ev-result dd')[1];
               if (result.textContent === '9') result.textContent = '7';
@@ -135,6 +143,9 @@ test.skipIf(Bun.which("agent-browser") === null)(
       )
       const issues = await audit(damaged)
       for (const reason of [
+        'Retry "No record": incorrect target',
+        'Retry "Same ID": incorrect comparison',
+        'Retry "New ID": incorrect comparison',
         'Retry "No record": incorrect result',
         'Retry "Same ID": incorrect description',
         'Retry "New ID": incorrect bar'
