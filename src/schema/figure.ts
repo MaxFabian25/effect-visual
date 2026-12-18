@@ -68,8 +68,38 @@ const pathData = Schema.String.check(
   })
 )
 
+const scale = Schema.Struct({
+  left: between(0, 320),
+  right: between(0, 320),
+  min: Schema.Finite,
+  max: Schema.Finite,
+  unit: text
+}).check(
+  Schema.makeFilter(
+    ({ left, right, min, max }) =>
+      (left < right && min < max && Number.isFinite(max - min)) ||
+      "Use an increasing horizontal scale with a finite range."
+  )
+)
+
+const measure = Schema.Struct({
+  name: text,
+  unit: text,
+  left: Schema.optionalKey(Schema.Finite),
+  right: Schema.optionalKey(Schema.Finite)
+}).check(
+  Schema.makeFilter(({ left, right }) => {
+    if (left === undefined && right === undefined)
+      return "Measure at least one edge of the path."
+    if (left !== undefined && right !== undefined && left > right)
+      return "A path's left edge cannot be beyond its right edge."
+    return undefined
+  })
+)
+
 const path = Schema.Struct({
   d: pathData,
+  measure: Schema.optionalKey(measure),
   stroke: Schema.optionalKey(paint),
   fill: Schema.optionalKey(paint),
   width: Schema.optionalKey(between(0.5, 12)),
@@ -83,6 +113,7 @@ const path = Schema.Struct({
 
 const drawing = Schema.Struct({
   alt: text,
+  scale: Schema.optionalKey(scale),
   paths: Schema.NonEmptyArray(path),
   labels: Schema.optionalKey(
     Schema.Array(
@@ -104,7 +135,23 @@ const drawing = Schema.Struct({
       })
     )
   )
-})
+}).check(
+  Schema.makeFilter(({ paths, scale }) => {
+    for (const [index, { measure }] of paths.entries()) {
+      if (!measure) continue
+      const path = ["paths", index, "measure"]
+      if (!scale || measure.unit !== scale.unit)
+        return { path, issue: "Use a drawing scale with the measured unit." }
+      if (
+        [measure.left, measure.right].some(
+          (edge) => edge !== undefined && (edge < scale.min || edge > scale.max)
+        )
+      )
+        return { path, issue: "Keep measured edges inside the scale." }
+    }
+    return undefined
+  })
+)
 export type FigureDrawing = typeof drawing.Type
 
 const description = { label: text, caption: text }
