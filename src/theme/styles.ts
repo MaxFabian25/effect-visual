@@ -1,3 +1,4 @@
+import { Predicate } from "effect"
 import { springLinearEasing } from "effect-ui-extra/motion"
 import { VISUAL_PRESETS } from "effect-ui-extra/presets"
 import { auditThemeContrast, themeContrastPairs } from "effect-ui-extra/theme"
@@ -187,6 +188,12 @@ export const generateVisualStylesheet = (
   blocks?: ReadonlyArray<VisualBlock>
 ): string => {
   const tags = new Set(blocks?.map((block) => block._tag))
+  if (
+    blocks?.some(
+      (block) => Predicate.isTagged(block, "PrWorkbench") && block.graph
+    )
+  )
+    tags.add("Graph")
   const uses = (...names: Array<VisualBlock["_tag"]>) =>
     blocks === undefined || names.some((name) => tags.has(name))
   const snappy = springLinearEasing({ stiffness: 420, damping: 41 }, 20)

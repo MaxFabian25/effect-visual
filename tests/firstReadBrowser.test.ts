@@ -8,6 +8,7 @@ import { checkHtmlFile } from "../src/compiler/check.js"
 import {
   CompareBlockSchema,
   FigureBlockSchema,
+  PrWorkbenchBlockSchema,
   StepperBlockSchema
 } from "../src/schema/index.js"
 
@@ -17,6 +18,13 @@ test.skipIf(Bun.which("agent-browser") === null)(
     const { html } = await Effect.runPromise(
       compileVisualDocument({
         title: "Where does the extra water go?",
+        mode: "standalone",
+        context: {
+          source: "Two-litre tank",
+          date: "18 December 2026",
+          conclusion: "The tank can hold one more litre.",
+          limits: "No drain."
+        },
         blocks: [
           FigureBlockSchema.make({
             title: "A tank fills",
@@ -45,8 +53,21 @@ test.skipIf(Bun.which("agent-browser") === null)(
           StepperBlockSchema.make({
             title: "Water balance",
             steps: [
-              { id: "in", label: "Add", summary: "Pour in two litres." },
-              { id: "out", label: "Spill", summary: "One litre overflows." }
+              {
+                id: "in",
+                label: "Add",
+                summary: "Pour in two litres.",
+                code: "total = 1 + 2"
+              },
+              {
+                id: "out",
+                label: "Spill",
+                summary: "One litre overflows.",
+                callout: {
+                  title: "Check",
+                  text: "The level stays at two litres."
+                }
+              }
             ]
           }),
           CompareBlockSchema.make({
@@ -87,13 +108,35 @@ test.skipIf(Bun.which("agent-browser") === null)(
         ).toHaveLength(2)
       }
       expect(hidden.filter((issue) => !issue.includes("390px"))).toEqual([])
+      const nested = await audit(`<style>
+        @media (max-width: 400px) {
+          .ev-read-steps code, .ev-finding { display: none; }
+          .ev-intro h1 { max-height: 8px; overflow: hidden; }
+          .ev-read-steps .ev-callout { visibility: hidden; }
+          .ev-frames li::marker { content: ''; }
+        }
+      </style>`)
+      for (const text of [
+        "total = 1 + 2",
+        "The level stays at two litres.",
+        "The tank can hold one more litre.",
+        "Where does the extra water go?",
+        "note number"
+      ]) {
+        expect(
+          nested.filter((issue) => issue.includes(text)),
+          nested.join("\n")
+        ).toHaveLength(2)
+      }
       const lost = await audit(`<script>
         new MutationObserver(() => {
           document.querySelectorAll('[data-ev-frame] svg path').forEach(path => path.remove())
           document.querySelector('[data-ev-frame]:nth-child(2)')?.remove()
+          document.querySelector('.ev-read-steps section:nth-child(2)')?.remove()
+          document.querySelector('.ev-read-steps code')?.remove()
         }).observe(document.body, { childList: true, subtree: true })
       </script>`)
-      for (const text of ["Before", "After"]) {
+      for (const text of ["Before", "After", "Spill", "total = 1 + 2"]) {
         expect(
           lost.filter((issue) => issue.includes(text)),
           lost.join("\n")
@@ -104,4 +147,50 @@ test.skipIf(Bun.which("agent-browser") === null)(
     }
   },
   90_000
+)
+
+test.skipIf(Bun.which("agent-browser") === null)(
+  "a dependency map fits even when the workbench is the only block",
+  async () => {
+    const nodes = ["ui", "store", "model", "client"].map((id) => ({
+      id,
+      label: id + ".ts"
+    }))
+    const { html } = await Effect.runPromise(
+      compileVisualDocument({
+        title: "Imports",
+        blocks: [
+          PrWorkbenchBlockSchema.make({
+            title: "Review imports",
+            files: [],
+            graph: {
+              nodes,
+              edges: nodes
+                .slice(1)
+                .map(({ id }) => ({ from: "ui", to: id, label: "uses" }))
+            }
+          })
+        ]
+      })
+    )
+    const dir = await mkdtemp(join(tmpdir(), "ev-imports-"))
+    const file = join(dir, "imports.html")
+    try {
+      await writeFile(file, html)
+      expect(
+        await Effect.runPromise(checkHtmlFile(file, { browser: true }))
+      ).toEqual([])
+      await writeFile(
+        file,
+        html.replace("</style>", ".ev-fit svg { min-width: 460px; }</style>")
+      )
+      const overflow = await Effect.runPromise(
+        checkHtmlFile(file, { browser: true })
+      )
+      expect(overflow.join("\n")).toContain("dependency graph")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+  60_000
 )

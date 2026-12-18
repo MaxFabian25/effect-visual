@@ -443,9 +443,12 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     ...document.querySelectorAll('.ev-analysis')
   ];
   const byChart = charts.map(chart => Array.from(chart.querySelectorAll(evidenceSelector)));
-  const firstRead = Array.from(document.querySelectorAll(
-    '[data-ev-first-read], [data-ev-frame] svg path, [data-ev-frame] svg circle, .ev-compare [data-view="both"] tbody tr > *'
-  ));
+  const firstRead = Array.from(document.querySelectorAll([
+    '.ev-intro > *, .ev-context > *, .ev-panel > .ev-sub, .ev-panel-head .ev-sub',
+    '[data-ev-first-read], [data-ev-first-read] :is(code, span, .ev-callout, strong)',
+    '[data-ev-frame] svg path, [data-ev-frame] svg circle, .ev-system .ev-fit svg',
+    '.ev-compare [data-view="both"] tbody tr > *'
+  ].join(', ')));
   const evidence = byChart.flat().concat(firstRead);
   const geometry = new Map();
   if (evidence.length) {
@@ -469,15 +472,41 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         (!stroke && (r.width <= 0 || r.height <= 0)) ||
         (el.localName === 'line' && r.width === 0 && r.height === 0) ||
         r.left < -0.5 || r.right > innerWidth + 0.5) return false;
-    if (el instanceof HTMLElement && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) return false;
+    if (el instanceof HTMLElement && (el.scrollWidth > el.clientWidth + 1 ||
+        (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== 'visible'))) return false;
     return true;
   };
 
   const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
   for (const el of firstRead) {
     if (fits(el) || (el instanceof HTMLElement && !el.textContent.trim())) continue;
-    const sample = el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
+    const sample = el.getAttribute('aria-label') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
     issues.push('First read: clipped or hidden ' + el.localName + ' "' + sample.slice(0, 64) + '"');
+  }
+  if (spec.context && document.querySelector('.ev-finding')?.textContent !== spec.context.conclusion)
+    issues.push('First read: missing conclusion');
+  for (const [kind, selector] of [
+    ['Stepper', '.ev-read-steps > section'],
+    ['Illustration', '.ev-drawing > li'],
+    ['Sequence', '.ev-sequence > .ev-message'],
+    ['Map', '.ev-map ~ .ev-scene-list > button']
+  ]) {
+    const items = document.querySelectorAll(selector);
+    const steps = spec.blocks.flatMap(b => b._tag === kind ? (b.steps ?? b.places) : []);
+    for (const [i, step] of steps.entries()) {
+      const el = items[i];
+      const name = kind + ' "' + step.label + '"';
+      if (!el) {
+        issues.push(name + ': missing step');
+        continue;
+      }
+      const parts = [step.label, step.summary, step.detail, step.callout?.title, step.callout?.text, ...(step.contents ?? [])];
+      for (const part of parts) {
+        if (part && !el.textContent.includes(part)) issues.push(name + ': missing "' + part.slice(0, 64) + '"');
+      }
+      if (step.code && el.querySelector('code')?.textContent !== step.code)
+        issues.push(name + ': missing code "' + step.code.slice(0, 64) + '"');
+    }
   }
   const frames = Array.from(document.querySelectorAll('[data-ev-frame]'));
   const required = (spec.blocks || []).flatMap(block => block._tag === 'Figure' ? block.frames : []);
@@ -503,6 +532,12 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
       report('missing or empty drawing paths');
     if (svg?.querySelectorAll('text').length !== (art.labels?.length || 0) + (art.notes?.length || 0))
       report('missing drawing labels or note markers');
+    for (const li of el.querySelectorAll('ol > li')) {
+      const marker = getComputedStyle(li, '::marker');
+      if (marker.content === '""' || marker.content === 'none' || marker.visibility === 'hidden' ||
+          (marker.content === 'normal' && getComputedStyle(li).listStyleType === 'none'))
+        report('missing note number');
+    }
   }
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
