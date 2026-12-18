@@ -10,6 +10,7 @@ import {
   VisualDocumentSchema
 } from "../schema/index.js"
 import { checkFigures } from "./checkFigures.js"
+import { checkRetry } from "./checkRetry.js"
 
 const isGlobalElement = (value: unknown): value is globalThis.Element =>
   typeof value === "object" &&
@@ -458,7 +459,9 @@ const runAgentBrowser = (
   )
 
 const BROWSER_AUDIT_SCRIPT = `(async () => {
-  const inspect = async () => {
+  const model = JSON.parse(document.getElementById('ev-model-json')?.textContent || 'null')?.model;
+  const retry = model?._tag === 'Timeout';
+  const inspect = async (policy = 0) => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
@@ -487,6 +490,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     '.ev-system .ev-fit svg, .ev-guide, .ev-compare [data-view="both"] tbody tr > *',
     '.ev-compare [data-view="after"] tbody tr > :not(:nth-child(2))'
   ].join(', ')));
+  if (retry) {
+    for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p'))
+      firstRead.add(el);
+  }
   for (const part of Array.from(firstRead)) {
     for (const el of part.querySelectorAll('*')) {
       if (hasDirectText(el)) firstRead.add(el);
@@ -614,6 +621,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   }
   const figures = (spec.blocks || []).filter(b => b._tag === 'Figure');
   issues.push(...(${checkFigures.toString()})(figures, showsContent, color => parseColor(color)[3] > 0));
+  if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy));
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
@@ -886,11 +894,16 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     } else continue;
     changed = true;
   }
-  if (changed) {
-    const trial = await inspect();
+  const checkChange = async (policy) => {
+    const trial = await inspect(policy);
     for (const issue of trial.issues) {
       if (!start.issues.includes(issue)) start.issues.push('After interaction: ' + issue);
     }
+  };
+  if (changed) await checkChange(1);
+  if (retry) {
+    document.querySelectorAll('.ev-choices [role=radio]')[2]?.click();
+    await checkChange(2);
   }
   return start;
 })()`

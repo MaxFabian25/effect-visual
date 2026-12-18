@@ -96,6 +96,61 @@ test.skipIf(Bun.which("agent-browser") === null)(
   60000
 )
 
+test.skipIf(Bun.which("agent-browser") === null)(
+  "check the visible and accessible retry counts and the measured bars for every policy",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ev-retry-"))
+    try {
+      const file = join(dir, "retry.html")
+      const audit = async (html: string) => {
+        await writeFile(file, html)
+        return Effect.runPromise(checkHtmlFile(file, { browser: true }))
+      }
+      const clean = await Effect.runPromise(
+        compileVisualDocument({
+          model: TimeoutSchema.make({ initial: 0, add: 999 })
+        })
+      )
+      expect(await audit(clean.html)).toEqual([])
+      const { html } = await Effect.runPromise(compileVisualDocument(counter))
+      const damaged = html.replace(
+        "</body>",
+        `<script>
+          const corrupt = () => {
+            const selected = document.querySelector('[role=radio][aria-checked=true]')?.textContent;
+            const row = document.querySelector('.ev-bar-row[data-category="Lost reply"]');
+            if (!row) return;
+            if (selected === 'No record') {
+              const result = document.querySelectorAll('.ev-result dd')[1];
+              if (result.textContent === '9') result.textContent = '7';
+            }
+            if (selected === 'Same ID') row.setAttribute('aria-label', 'Lost reply: At timeout 7 · After retry 9');
+            if (selected === 'New ID') row.querySelector('svg:last-of-type rect').style.width = '40%';
+          };
+          new MutationObserver(corrupt).observe(document.body, {
+            subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked']
+          });
+          corrupt();
+        </script></body>`
+      )
+      const issues = await audit(damaged)
+      for (const reason of [
+        'Retry "No record": incorrect result',
+        'Retry "Same ID": incorrect description',
+        'Retry "New ID": incorrect bar'
+      ]) {
+        expect(
+          issues.filter((issue) => issue.includes(reason)),
+          issues.join("\n")
+        ).toHaveLength(4)
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+  60_000
+)
+
 test("recheck the saved output against the original inputs, including the optional trial", async () => {
   for (const mode of ["t3", "standalone"] as const) {
     for (const spec of [road, counter]) {
