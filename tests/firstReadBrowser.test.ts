@@ -150,6 +150,78 @@ test.skipIf(Bun.which("agent-browser") === null)(
 )
 
 test.skipIf(Bun.which("agent-browser") === null)(
+  "each comparison value has a visible label and keeps its requested relative change",
+  async () => {
+    const { html } = await Effect.runPromise(
+      compileVisualDocument({
+        title: "Did on-time delivery improve?",
+        blocks: [
+          CompareBlockSchema.make({
+            title: "East depot",
+            beforeLabel: "1 Dec",
+            afterLabel: "11 Dec",
+            rows: [
+              {
+                label: "On time",
+                before: 80,
+                after: 90,
+                unit: "%",
+                showRelativeChange: true
+              }
+            ]
+          })
+        ]
+      })
+    )
+    const dir = await mkdtemp(join(tmpdir(), "ev-compare-"))
+    const file = join(dir, "depot.html")
+    const audit = async (change: string) => {
+      await writeFile(file, html.replace("</body>", change + "</body>"))
+      return Effect.runPromise(checkHtmlFile(file, { browser: true }))
+    }
+    try {
+      expect(await audit("")).toEqual([])
+      const hidden = await audit(`<style>
+        @media (max-width: 400px) {
+          .ev-compare td .ev-sub { display: none; }
+          .ev-compare td::before { content: none; }
+        }
+        @media (min-width: 700px) {
+          .ev-compare thead { visibility: hidden; }
+          .ev-compare .ev-title { color: transparent; }
+        }
+      </style>`)
+      for (const width of [390, 728]) {
+        const issues = hidden.filter((issue) => issue.includes(width + "px"))
+        for (const label of ['"1 Dec"', '"11 Dec"', '"Delta"']) {
+          expect(
+            issues.filter((issue) => issue.includes(label)),
+            hidden.join("\n")
+          ).toHaveLength(2)
+        }
+        expect(issues.filter((issue) => issue.includes("+12.5%"))).toHaveLength(
+          width === 390 ? 2 : 0
+        )
+      }
+      expect(
+        hidden.filter((issue) =>
+          issue.includes('transparent text "East depot"')
+        )
+      ).toHaveLength(2)
+      const lost = await audit(`<script>
+        new MutationObserver(() => {
+          document.querySelector('.ev-compare td .ev-sub')?.remove()
+        }).observe(document.body, { childList: true, subtree: true })
+      </script>`)
+      expect(lost.filter((issue) => issue.includes("On time"))).toHaveLength(4)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+  90_000
+)
+
+test.skipIf(Bun.which("agent-browser") === null)(
   "a dependency map fits even when the workbench is the only block",
   async () => {
     const nodes = ["ui", "store", "model", "client"].map((id) => ({
