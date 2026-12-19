@@ -27,6 +27,46 @@ Use a `Figure` for an annotated cutaway, a sequence of pictures, a series of sna
 
 Run `check --browser` on both outputs. It checks mounted frames against the spec and tests visibility, clipping and label overlap. Read the page without touching any controls. Check the artwork, labels, assumptions, calculations and print preview yourself.
 
+## Show what changes the answer
+
+Use a model for a worked comparison. Supply the facts once. The compiler builds the figures, equations, captions, and accessible descriptions, then checks the result as an ordinary document. For example, save this as `road.json`:
+
+```json
+{
+  "model": {
+    "_tag": "Braking",
+    "startsKmh": [72, 90],
+    "reactionS": 1,
+    "brakingMps2": 10
+  }
+}
+```
+
+```bash
+bun src/cli/index.ts compile --input road.json --mode standalone --output road.html --check
+bun src/cli/index.ts check --browser road.html
+```
+
+At the same **place** on the road, one car stops and the other still travels at about 65 km/h. Change 90 to 81 and recompile. The speed at 40 m falls to 45 km/h. To see why, convert 81 km/h to 22.5 m/s. In the first second the car travels 22.5 m. After braking for another 17.5 m its speed is √(22.5² − 2 × 10 × 17.5) = 12.5 m/s.
+
+Run `effect-visual schema` for the model names and fields. Each input has one top-level key, `model`. Use the specified units. Supply the style and destination as command options. The model supplies the title. For unrelated subjects, use an ordinary document with any combination of blocks.
+
+| Model       | What to compare                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `Braking`   | Two starting speeds on the same road, with a fixed reaction time and constant deceleration.                                     |
+| `Timeout`   | A lost request and a lost reply. Try a retry with a saved identifier, a new one, or no record.                                  |
+| `Savings`   | Four annual deposits and one lump sum two years after the start. Compare the balances just before and after the fourth deposit. |
+| `Lookup`    | A price query on a six-row fruit table, with and without a name index. Count table rows visited, excluding index work.          |
+| `Wing`      | A level and a tilted thin, symmetric section in attached flow.                                                                  |
+| `Gears`     | Two external gears of the same size, then the same driver with a different output gear.                                         |
+| `Threshold` | Any two values against one inclusive minimum or maximum. Supply the question, source, date, limits, and one shared unit.        |
+
+### Check a measured drawing
+
+For a custom `Figure`, add a horizontal scale to the drawing and measure the edges of significant paths. For example, `"scale": { "left": 42, "right": 290, "min": 0, "max": 40, "unit": "m" }` maps 0 m and 40 m to drawing coordinates 42 and 290. Give the car path `"measure": { "name": "Bumper", "unit": "m", "right": 40 }`. For a braking strip from 20 m to 40 m, include `"left": 20` too. Measure the path itself, excluding stroke width. The exported `scale("m", 40, 42, 290)` helper provides the axis, a position function `x`, and the `end` and `span` measurements.
+
+The HTML keeps the original model and its generated document. `check` builds the page again from that model and compares every byte, so a page that was edited afterwards, or built with another version, fails. Change the input and recompile instead. `compile --check` compares the generated document. The browser check reads measured path edges back in the declared unit. Both a bad formula and an inaccurate source can give internally consistent results. Check a second input against a separate calculation or a recorded state, and inspect any unmeasured geometry and free text yourself.
+
 ## Try a comparison
 
 Save this example as `example.json`. Both days together have enough hours. Which day falls short when you move only one hour?
