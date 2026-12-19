@@ -26,10 +26,10 @@
     "check": "bun run typecheck && bun run lint",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "test": "bun test",
+    "test": "bun --no-env-file --bun vp test run",
     "doctor": "effect-doctor --strict .",
     "verify:faults": "bun scripts/verify-faults.ts",
-    "verify": "bun run check && bun run format:check && bun test && bun run doctor && bun run verify:faults"
+    "verify": "bun run check && bun run format:check && bun run test && bun run doctor && bun run verify:faults"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
@@ -45,6 +45,13 @@
     "effect-config": "github:MaxFabian25/effect-config#4fa583a68d04f19943355a240c7b36c0e1a01e0a",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vite-plus": "1.11.1"
+  },
+  "overrides": {
+    "@oxlint/plugins": "1.97.0",
+    "oxlint": "1.97.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+    "vitest": "5.1.2"
   }
 }

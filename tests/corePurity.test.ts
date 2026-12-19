@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vite-plus/test"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 
-const ROOT = path.resolve(import.meta.dir, "..")
+const ROOT = path.resolve(import.meta.dirname, "..")
 const CORE = path.join(ROOT, "src", "core")
 const PURE_DIRS = [CORE, path.join(ROOT, "src", "schema")]
 const FIX =
