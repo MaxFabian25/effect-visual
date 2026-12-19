@@ -14,7 +14,11 @@ import {
   compileVisualDocument,
   safeJsonForScript
 } from "../src/compiler/build.js"
-import { checkHtmlFile, checkStaticHtml } from "../src/compiler/check.js"
+import {
+  checkBrowserHtml,
+  checkHtmlFile,
+  checkStaticHtml
+} from "../src/compiler/check.js"
 
 const road = {
   model: BrakingSchema.make({
@@ -171,14 +175,15 @@ test.skipIf(Bun.which("agent-browser") === null)(
       const file = join(dir, "retry.html")
       const styled = async (css: string) => {
         await writeFile(file, html.replace("</style>", `${css}</style>`))
-        return Effect.runPromise(checkHtmlFile(file, { browser: true }))
+        return Effect.runPromise(checkBrowserHtml(file))
       }
       expect(await styled(".ev-bar-row svg { width: 40%; }")).toEqual([])
       const reply = '.ev-bar-row[data-category="Lost reply"] svg:last-of-type'
       for (const css of [
         `${reply} { width: 40%; }`,
         ".ev-bar-row svg:last-of-type { width: 40%; }",
-        `${reply} { transform: translateX(-8px); }`
+        `${reply} { transform: translateX(-8px); }`,
+        `${reply} rect { fill: transparent; }`
       ]) {
         const faults = await styled(css)
         for (const policy of ["No record", "Same ID", "New ID"]) {
@@ -193,6 +198,91 @@ test.skipIf(Bun.which("agent-browser") === null)(
   },
   60_000
 )
+
+test.skipIf(Bun.which("agent-browser") === null)(
+  "retry names, bars, values and headings stay in their own row and column",
+  async () => {
+    const { html } = await Effect.runPromise(compileVisualDocument(counter))
+    const dir = await mkdtemp(join(tmpdir(), "ev-retry-place-"))
+    try {
+      const file = join(dir, "retry.html")
+      const row = (part: string) =>
+        `.ev-bar-row { height: 80px; }
+         .ev-bar-row:nth-of-type(1) ${part} { transform: translateY(80px); }
+         .ev-bar-row:nth-of-type(2) ${part} { transform: translateY(-80px); }`
+      for (const [css, reason] of [
+        [row("svg:last-of-type"), "place of Lost reply"],
+        [row(".ev-measure:last-of-type"), "place of Lost reply"],
+        [row(".ev-category"), "place of Lost reply"],
+        [
+          `.ev-bars-head > :first-child { grid-area: 1 / 4 / auto / span 2; }
+           .ev-paired .ev-bars-head > :nth-child(2) { grid-area: 1 / 2 / auto / span 2; }`,
+          "place of Lost reply"
+        ],
+        [".ev-target { stroke: transparent; }", "marker for Lost reply"],
+        [
+          ".ev-bar-row .ev-measure { color: transparent; }",
+          'transparent text "9"'
+        ]
+      ] as const) {
+        await writeFile(file, html.replace("</style>", `${css}</style>`))
+        const faults = await Effect.runPromise(checkBrowserHtml(file))
+        expect(
+          new Set(
+            faults
+              .filter((issue) => issue.includes(reason))
+              .map((issue) => issue.split("]")[0])
+          ).size,
+          `${css}\n${faults.join("\n")}`
+        ).toBe(4)
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+  60_000
+)
+
+test("a page changed after it was compiled fails, whatever the change", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ev-altered-"))
+  try {
+    const file = join(dir, "page.html")
+    const check = async (html: string) => {
+      await writeFile(file, html)
+      return Effect.runPromise(checkHtmlFile(file))
+    }
+    for (const spec of [road, counter]) {
+      for (const options of [
+        { mode: "t3" },
+        { mode: "standalone", style: "vega" }
+      ] as const) {
+        const { html } = await Effect.runPromise(
+          compileVisualDocument(spec, options)
+        )
+        expect(await check(html)).toEqual([])
+        for (const [from, to] of [
+          [
+            "</style>",
+            '.ev-measure:last-child::after, .ev-equation::after { content: "0"; }</style>'
+          ],
+          [
+            "</body>",
+            "<script>document.body.style.direction = 'rtl'</script></body>"
+          ],
+          ["</script></body>", ";0</script></body>"],
+          ["</body>", "<p>Both stop in time.</p></body>"]
+        ] as const) {
+          expect(html).toContain(from)
+          expect(await check(html.replace(from, to))).toEqual([
+            "The page differs from what this compiler builds from its saved model. Recompile the source."
+          ])
+        }
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test("recheck the saved output against the original inputs, including the optional trial", async () => {
   for (const mode of ["t3", "standalone"] as const) {

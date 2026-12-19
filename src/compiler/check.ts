@@ -9,6 +9,7 @@ import {
   decodeVisualDocumentSync,
   VisualDocumentSchema
 } from "../schema/index.js"
+import { compileVisualDocument } from "./build.js"
 import { checkFigures } from "./checkFigures.js"
 import { checkRetry } from "./checkRetry.js"
 
@@ -491,7 +492,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     '.ev-compare [data-view="after"] tbody tr > :not(:nth-child(2))'
   ].join(', ')));
   if (retry) {
-    for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p, .ev-choices button, .ev-chart-readout output, .ev-legend-item'))
+    for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p, .ev-choices button, .ev-chart-readout output, .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span'))
       firstRead.add(el);
   }
   for (const part of Array.from(firstRead)) {
@@ -621,7 +622,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   }
   const figures = (spec.blocks || []).filter(b => b._tag === 'Figure');
   issues.push(...(${checkFigures.toString()})(figures, showsContent, color => parseColor(color)[3] > 0));
-  if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy, selected));
+  if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy, selected, color => parseColor(color)[3] > 0));
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
@@ -1108,6 +1109,49 @@ export const checkBrowserHtml = (
   )
 }
 
+const readModelPage = (html: string) => {
+  const win = new Window()
+  try {
+    const doc = new win.DOMParser().parseFromString(html, "text/html")
+    const source = doc.getElementById("ev-model-json")
+    const saved = doc.getElementById("ev-spec-json")
+    if (!source || !saved) return undefined
+    const raw: unknown = JSON.parse(saved.textContent)
+    const { style, mode } = decodeVisualDocumentSync(raw)
+    return {
+      source: readSource(source.textContent),
+      options: { ...(style && { style }), ...(mode && { mode }) }
+    }
+  } catch {
+    // checkStaticHtml reports a source or document that it can't read.
+    return undefined
+  } finally {
+    win.close()
+  }
+}
+
+/**
+ * Builds the page again from its saved model and compares every byte. The browser check can only sample a page, and a
+ * stylesheet or script added later can contradict the model in ways that no list of samples covers.
+ */
+const checkModelPage = Effect.fnUntraced(
+  function* (html: string) {
+    const page = readModelPage(html)
+    if (!page) return []
+    const rebuilt = yield* compileVisualDocument(page.source, page.options)
+    return rebuilt.html === html
+      ? []
+      : [
+          "The page differs from what this compiler builds from its saved model. Recompile the source."
+        ]
+  },
+  Effect.catch((error) =>
+    Effect.succeed([
+      `Cannot rebuild the page from its saved model: ${error.message}`
+    ])
+  )
+)
+
 export const checkHtmlFile = (
   htmlPath: string,
   options?: { readonly browser?: boolean }
@@ -1125,7 +1169,10 @@ export const checkHtmlFile = (
       return [`Failed to read ${htmlPath}: ${readResult.error}`]
     }
 
-    const staticIssues = checkStaticHtml(readResult.text)
+    const staticIssues = [
+      ...checkStaticHtml(readResult.text),
+      ...(yield* checkModelPage(readResult.text))
+    ]
     if (options?.browser !== true) {
       return staticIssues
     }

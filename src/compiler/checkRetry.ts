@@ -5,7 +5,8 @@ export const checkRetry = (
   { initial, add }: typeof TimeoutSchema.Type,
   trial: PlaygroundBlock | undefined,
   policy: number,
-  selected: number
+  selected: number,
+  visiblePaint: (color: string) => boolean
 ) => {
   const control = trial?.controls[0]
   const chart = trial?.chart
@@ -108,6 +109,7 @@ export const checkRetry = (
       ?.getAttribute("aria-live") !== "polite"
   )
     report("description")
+  const heads = panel.querySelectorAll(".ev-bars-head > span")
   const origins: number[] = []
   const gridRounding = 1 / 64
   let scale: { fraction: number; pixelsPerCount: number } | undefined
@@ -121,19 +123,41 @@ export const checkRetry = (
       report(`description for ${name}`)
     if (!row) continue
     const lanes = row.querySelectorAll("svg")
+    const measures = row.querySelectorAll(".ev-measure")
+    const { top, bottom } = row.getBoundingClientRect()
+    const inRow = (el: Element | null | undefined) => {
+      const box = el?.getBoundingClientRect()
+      const middle = box ? (box.top + box.bottom) / 2 : NaN
+      return middle > top && middle < bottom
+    }
+    const inColumn = (el: Element | undefined, j: number) => {
+      const box = el?.getBoundingClientRect()
+      const head = heads[j]?.getBoundingClientRect()
+      const middle = box ? (box.left + box.right) / 2 : NaN
+      return head && middle > head.left && middle < head.right
+    }
+    if (
+      !inRow(row.querySelector(".ev-category")) ||
+      counts.some((_, j) =>
+        [lanes[j], measures[j]].some((el) => !inRow(el) || !inColumn(el, j))
+      )
+    )
+      report(`place of ${name}`)
     for (const [j, count] of counts.entries()) {
       const lane = lanes[j]
-      const target = lane?.querySelector(".ev-target")?.getBoundingClientRect()
-      if (!lane || !target) {
+      const mark = lane?.querySelector(".ev-target")
+      if (!lane || !mark || !visiblePaint(getComputedStyle(mark).stroke)) {
         report(`marker for ${name}`)
         continue
       }
+      const target = mark.getBoundingClientRect()
       const { left, width } = lane.getBoundingClientRect()
       const span = target.left - left
       const fraction = span / width
       scale ??= { fraction, pixelsPerCount: span / goal }
       origins[j] ??= left
-      const bar = lane.querySelector("rect")?.getBoundingClientRect()
+      const rect = lane.querySelector("rect")
+      const bar = rect?.getBoundingClientRect()
       const tolerance = width * 0.00001
       const scaleTolerance = gridRounding + tolerance
       if (
@@ -144,7 +168,9 @@ export const checkRetry = (
         Math.abs(span - goal * scale.pixelsPerCount) > scaleTolerance ||
         (count === 0
           ? bar !== undefined
-          : !bar ||
+          : !rect ||
+            !bar ||
+            !visiblePaint(getComputedStyle(rect).fill) ||
             Math.abs(bar.left - left) > tolerance ||
             Math.abs(bar.width - count * scale.pixelsPerCount) > scaleTolerance)
       )

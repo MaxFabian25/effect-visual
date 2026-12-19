@@ -65,7 +65,7 @@ Run `effect-visual schema` for the model names and fields. Each input has one to
 
 For a custom `Figure`, add a horizontal scale to the drawing and measure the edges of significant paths. For example, `"scale": { "left": 42, "right": 290, "min": 0, "max": 40, "unit": "m" }` maps 0 m and 40 m to drawing coordinates 42 and 290. Give the car path `"measure": { "name": "Bumper", "unit": "m", "right": 40 }`. For a braking strip from 20 m to 40 m, include `"left": 20` too. Measure the path itself, excluding stroke width. The exported `scale("m", 40, 42, 290)` helper provides the axis, a position function `x`, and the `end` and `span` measurements.
 
-The HTML keeps the original model and its generated document. The static check regenerates the document and compares it with the saved one. The browser check reads measured path edges back in the declared unit. Both a bad formula and an inaccurate source can give internally consistent results. Check a second input against a separate calculation or a recorded state, and inspect any unmeasured geometry and free text yourself.
+The HTML keeps the original model and its generated document. `check` builds the page again from that model and compares every byte, so a page that was edited afterwards, or built with another version, fails. Change the input and recompile instead. `compile --check` compares the generated document. The browser check reads measured path edges back in the declared unit. Both a bad formula and an inaccurate source can give internally consistent results. Check a second input against a separate calculation or a recorded state, and inspect any unmeasured geometry and free text yourself.
 
 ## Try a comparison
 
