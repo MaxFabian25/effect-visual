@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { FigureBlockSchema } from "../schema/index.js"
 import type { FigureDrawing, VisualDocument } from "../schema/index.js"
+import { cos, sin } from "./angle.js"
 import { scale } from "./scale.js"
 
 const teeth = Schema.Int.check(Schema.isBetween({ minimum: 12, maximum: 48 }))
@@ -60,7 +61,7 @@ export const gears = ({
     const point = (at: number, height: number) => {
       const angle = phase + at * step
       const r = (radius * (count + height)) / count
-      return `${center + r * Math.cos(angle)} ${y + r * Math.sin(angle)}`
+      return `${center + r * cos(angle)} ${y + r * sin(angle)}`
     }
     const outline = Array.from(
       { length: count },

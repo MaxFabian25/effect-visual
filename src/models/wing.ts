@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { FigureBlockSchema } from "../schema/index.js"
 import type { FigureDrawing, VisualDocument } from "../schema/index.js"
+import { cos, sin } from "./angle.js"
 import { scale } from "./scale.js"
 
 export const WingSchema = Schema.TaggedStruct("Wing", {
@@ -21,12 +22,12 @@ const section = (degrees: number, header: number) => {
   const angle = `${degrees > 0 ? "+" : ""}${degrees}°`
   const result = degrees === 0 ? "0 N/m" : `≈ ${Math.round(lift)} N/m`
   const tilt = degrees === 0 ? "Level" : degrees > 0 ? "Nose up" : "Nose down"
-  const run = chord * Math.cos(radians)
-  const rise = (projection.x(chord) - projection.x(0)) * Math.sin(radians)
+  const run = chord * cos(radians)
+  const rise = (projection.x(chord) - projection.x(0)) * sin(radians)
   const deflection = 1.6 * rise
   const y = header + 66 - Math.min(0, deflection)
   const point = (fraction: number, offset = 0) =>
-    `${projection.x(fraction * run) - offset * Math.sin(radians)} ${y + fraction * rise + offset * Math.cos(radians)}`
+    `${projection.x(fraction * run) - offset * sin(radians)} ${y + fraction * rise + offset * cos(radians)}`
 
   const paths: FigureDrawing["paths"] = [
     {

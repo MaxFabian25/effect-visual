@@ -267,8 +267,9 @@ const readSource = Schema.decodeUnknownSync(
 )
 const sameDocument = Schema.toEquivalence(VisualDocumentSchema)
 
-export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> => {
+const auditPage = (htmlText: string) => {
   const issues: Array<string> = []
+  let saved: Parameters<typeof compileVisualDocument> | undefined
   const win = new Window()
 
   try {
@@ -283,10 +284,12 @@ export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> => {
           doc.getElementById("ev-spec-json")?.textContent ?? ""
         )
         const actual = decodeVisualDocumentSync(raw)
+        const { style, mode } = actual
+        saved = [authored, { ...(style && { style }), ...(mode && { mode }) }]
         const expected = decodeVisualDocumentSync({
           ...generated,
-          style: actual.style,
-          mode: actual.mode
+          style,
+          mode
         })
         if (!sameDocument(actual, expected))
           issues.push(
@@ -415,8 +418,11 @@ export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> => {
     win.close()
   }
 
-  return issues
+  return { issues, saved }
 }
+
+export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> =>
+  auditPage(htmlText).issues
 
 interface SpawnResult {
   readonly exitCode: number
@@ -1109,37 +1115,15 @@ export const checkBrowserHtml = (
   )
 }
 
-const readModelPage = (html: string) => {
-  const win = new Window()
-  try {
-    const doc = new win.DOMParser().parseFromString(html, "text/html")
-    const source = doc.getElementById("ev-model-json")
-    const saved = doc.getElementById("ev-spec-json")
-    if (!source || !saved) return undefined
-    const raw: unknown = JSON.parse(saved.textContent)
-    const { style, mode } = decodeVisualDocumentSync(raw)
-    return {
-      source: readSource(source.textContent),
-      options: { ...(style && { style }), ...(mode && { mode }) }
-    }
-  } catch {
-    // checkStaticHtml reports a source or document that it can't read.
-    return undefined
-  } finally {
-    win.close()
-  }
-}
-
 /**
  * Builds the page again from its saved model and compares every byte. The browser check can only sample a page, and a
- * stylesheet or script added later can contradict the model in ways that no list of samples covers.
+ * stylesheet or script added later can contradict the model in ways that no list of samples covers. Both pages are
+ * compared as a file stores them, because UTF-8 replaces half a surrogate pair.
  */
 const checkModelPage = Effect.fnUntraced(
-  function* (html: string) {
-    const page = readModelPage(html)
-    if (!page) return []
-    const rebuilt = yield* compileVisualDocument(page.source, page.options)
-    return rebuilt.html === html
+  function* (html: string, saved: Parameters<typeof compileVisualDocument>) {
+    const rebuilt = yield* compileVisualDocument(...saved)
+    return Buffer.from(rebuilt.html).toString() === html
       ? []
       : [
           "The page differs from what this compiler builds from its saved model. Recompile the source."
@@ -1169,10 +1153,10 @@ export const checkHtmlFile = (
       return [`Failed to read ${htmlPath}: ${readResult.error}`]
     }
 
-    const staticIssues = [
-      ...checkStaticHtml(readResult.text),
-      ...(yield* checkModelPage(readResult.text))
-    ]
+    const { issues, saved } = auditPage(readResult.text)
+    const staticIssues = saved
+      ? [...issues, ...(yield* checkModelPage(readResult.text, saved))]
+      : issues
     if (options?.browser !== true) {
       return staticIssues
     }
