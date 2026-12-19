@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vite-plus/test"
 import { Effect } from "effect"
 import { HtmlServer } from "effect/ui/html"
 import { auditMarkup } from "effect-ui-extra/a11y"

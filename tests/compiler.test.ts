@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "vite-plus/test"
 import { existsSync } from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"
@@ -171,7 +171,7 @@ describe("CLI basic commands", () => {
 
 describe("compileVisualDocument end-to-end", () => {
   const clientEntryPath = path.resolve(
-    import.meta.dir,
+    import.meta.dirname,
     "../src/client/entry.ts"
   )
 

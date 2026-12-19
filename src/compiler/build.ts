@@ -95,9 +95,12 @@ const bundleClientEntry = (
   return Effect.uninterruptible(
     Effect.tryPromise({
       try: async () => {
-        const entryPath = path.resolve(import.meta.dir, "../client/entry.ts")
+        const entryPath = path.resolve(
+          import.meta.dirname,
+          "../client/entry.ts"
+        )
         const directFuzzyPath = path.resolve(
-          import.meta.dir,
+          import.meta.dirname,
           "../../node_modules/effect-ui-extra/src/widgets/fuzzy.ts"
         )
         const built = await Bun.build({

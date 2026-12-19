@@ -157,4 +157,4 @@ Use whole units such as cents for exact budgets. When a value or its limit is fr
 bun run verify
 ```
 
-Runs `typecheck`, `lint`, `format:check`, `bun test`, `effect-doctor --strict .`, and the planted-error lint gate (`bun run verify:faults`).
+Runs `typecheck`, `lint`, `format:check`, the Vitest tests (`bun run test`), `effect-doctor --strict .`, and the planted-error lint gate (`bun run verify:faults`).
