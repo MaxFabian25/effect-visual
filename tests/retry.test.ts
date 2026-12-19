@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vite-plus/test"
 import { Predicate, Schema } from "effect"
 import { evalExpr } from "../src/core/expr.js"
 import { timeout, TimeoutSchema } from "../src/models/timeout.js"

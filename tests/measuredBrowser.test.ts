@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, test } from "vite-plus/test"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -94,7 +94,7 @@ test("the CLI does not claim a browser check passed without agent-browser", () =
     const result = Bun.spawnSync(
       [
         process.execPath,
-        join(import.meta.dir, "../src/cli/index.ts"),
+        join(import.meta.dirname, "../src/cli/index.ts"),
         "check",
         file,
         "--browser"

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vite-plus/test"
 import { Schema } from "effect"
 import { threshold, ThresholdSchema } from "../src/models/threshold.js"
 import { decodeVisualDocumentSync } from "../src/schema/index.js"
