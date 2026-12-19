@@ -10,6 +10,7 @@ import { SavingsSchema } from "../src/models/savings.js"
 import { ThresholdSchema } from "../src/models/threshold.js"
 import { TimeoutSchema } from "../src/models/timeout.js"
 import { WingSchema } from "../src/models/wing.js"
+import { illustrate } from "../src/models/index.js"
 import {
   compileVisualDocument,
   safeJsonForScript
@@ -279,6 +280,50 @@ test("a page changed after it was compiled fails, whatever the change", async ()
         }
       }
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("a drawing stays the same on a machine whose sine and cosine differ in the last digit", () => {
+  const teeth = Array.from({ length: 37 }, (_, i) => i + 12)
+  const angles = Array.from({ length: 17 }, (_, i) => i - 8)
+  const models = [
+    ...teeth.map((drivenTeeth) =>
+      GearsSchema.make({
+        driverTeeth: 20,
+        drivenTeeth,
+        inputRpm: 120,
+        inputTorqueNm: 2
+      })
+    ),
+    ...angles.map((angleDeg) => WingSchema.make({ angleDeg }))
+  ]
+  const draw = () =>
+    models.map((model) => JSON.stringify(illustrate({ model })))
+  const here = draw()
+  const { cos, sin } = Math
+  try {
+    for (const nudge of [1 + Number.EPSILON, 1 - Number.EPSILON]) {
+      Math.cos = (x) => cos(x) * nudge
+      Math.sin = (x) => sin(x) * nudge
+      expect(draw()).toEqual(here)
+    }
+  } finally {
+    Math.cos = cos
+    Math.sin = sin
+  }
+})
+
+test("a page with half an emoji in its text passes its own check", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ev-emoji-"))
+  try {
+    const file = join(dir, "page.html")
+    const { html } = await Effect.runPromise(
+      compileVisualDocument({ model: { ...tanks, question: "Which \ud83d?" } })
+    )
+    await writeFile(file, html)
+    expect(await Effect.runPromise(checkHtmlFile(file))).toEqual([])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
