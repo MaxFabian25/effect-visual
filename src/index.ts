@@ -1,5 +1,7 @@
 export * from "./errors.js"
 export * from "./schema/index.js"
+export * from "./models/index.js"
+export * from "./models/scale.js"
 export * from "./theme/styles.js"
 export * from "./core/diffParser.js"
 export * from "./core/expr.js"

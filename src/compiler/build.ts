@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import * as path from "node:path"
-import { Effect } from "effect"
-import { CompileError } from "../errors.js"
-import type { SpecDecodeError } from "../errors.js"
+import { Effect, Predicate, Schema } from "effect"
+import { CompileError, SpecDecodeError } from "../errors.js"
+import { illustrate, ModelInputSchema } from "../models/index.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
 import { decodeVisualDocument } from "../schema/index.js"
 import type { VisualDocument } from "../schema/index.js"
@@ -155,12 +155,33 @@ const bundleClientEntry = (
   )
 }
 
+const decodeModel = Schema.decodeUnknownEffect(ModelInputSchema, {
+  onExcessProperty: "error"
+})
+
 export const compileVisualDocument = (
   input: unknown,
   options?: CompileOptions
 ): Effect.Effect<CompileResult, SpecDecodeError | CompileError> =>
   Effect.gen(function* () {
-    const decoded = yield* decodeVisualDocument(input)
+    const source = Predicate.hasProperty(input, "model")
+      ? yield* decodeModel(input).pipe(
+          Effect.mapError(
+            (error) => new SpecDecodeError({ message: error.message })
+          )
+        )
+      : undefined
+    const decoded = yield* decodeVisualDocument(
+      source ? illustrate(source) : input
+    )
+    if (
+      source &&
+      options?.title !== undefined &&
+      options.title !== decoded.title
+    )
+      return yield* new CompileError({
+        message: "The model supplies the question. Omit --title."
+      })
 
     const contrastResults = auditAllThemePresets()
     if (contrastResults.length > 0) {
@@ -208,8 +229,11 @@ export const compileVisualDocument = (
       `<title>${escapeHtml(title)}</title>`,
       `<style>${css}</style>`,
       "</head>",
-      `<body data-mode="${escapeHtml(mode)}">`,
+      `<body data-mode="${escapeHtml(mode)}"${source ? " data-model" : ""}>`,
       '<div id="ev-app"></div>',
+      source
+        ? `<script id="ev-model-json" type="application/json">${safeJsonForScript(source)}</script>`
+        : "",
       `<script id="ev-spec-json" type="application/json">${safeJson}</script>`,
       `<script>${safeBundle}</script>`,
       "</body>",

@@ -4,6 +4,14 @@ import { pathToFileURL } from "node:url"
 import { Effect, Option, Schema } from "effect"
 import { auditAccessibleNames, auditMarkup } from "effect-ui-extra/a11y"
 import { Window } from "happy-dom"
+import { illustrate, ModelInputSchema } from "../models/index.js"
+import {
+  decodeVisualDocumentSync,
+  VisualDocumentSchema
+} from "../schema/index.js"
+import { compileVisualDocument } from "./build.js"
+import { checkFigures } from "./checkFigures.js"
+import { checkRetry } from "./checkRetry.js"
 
 const isGlobalElement = (value: unknown): value is globalThis.Element =>
   typeof value === "object" &&
@@ -251,12 +259,43 @@ export const auditRenderedFragmentA11y = (
   return issues
 }
 
+const readSource = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ModelInputSchema),
+  {
+    onExcessProperty: "error"
+  }
+)
+const sameDocument = Schema.toEquivalence(VisualDocumentSchema)
+
 export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> => {
   const issues: Array<string> = []
   const win = new Window()
 
   try {
     const doc = new win.DOMParser().parseFromString(htmlText, "text/html")
+
+    const source = doc.getElementById("ev-model-json")
+    if (source || doc.body?.hasAttribute("data-model")) {
+      try {
+        const authored = readSource(source?.textContent ?? "")
+        const generated = illustrate(authored)
+        const raw: unknown = JSON.parse(
+          doc.getElementById("ev-spec-json")?.textContent ?? ""
+        )
+        const actual = decodeVisualDocumentSync(raw)
+        const expected = decodeVisualDocumentSync({
+          ...generated,
+          style: actual.style,
+          mode: actual.mode
+        })
+        if (!sameDocument(actual, expected))
+          issues.push(
+            `The saved explanation differs from the ${authored.model._tag} model. Recompile the source.`
+          )
+      } catch (error) {
+        issues.push("Cannot verify the saved model: " + String(error))
+      }
+    }
 
     const styleElements = Array.from(doc.querySelectorAll("style"))
     const allCss = styleElements.map((el) => el.textContent ?? "").join("\n")
@@ -421,7 +460,9 @@ const runAgentBrowser = (
   )
 
 const BROWSER_AUDIT_SCRIPT = `(async () => {
-  const inspect = async () => {
+  const model = JSON.parse(document.getElementById('ev-model-json')?.textContent || 'null')?.model;
+  const retry = model?._tag === 'Timeout';
+  const inspect = async (policy = 0, selected = -1) => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
@@ -450,6 +491,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     '.ev-system .ev-fit svg, .ev-guide, .ev-compare [data-view="both"] tbody tr > *',
     '.ev-compare [data-view="after"] tbody tr > :not(:nth-child(2))'
   ].join(', ')));
+  if (retry) {
+    for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p, .ev-choices button, .ev-chart-readout output, .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span'))
+      firstRead.add(el);
+  }
   for (const part of Array.from(firstRead)) {
     for (const el of part.querySelectorAll('*')) {
       if (hasDirectText(el)) firstRead.add(el);
@@ -489,8 +534,19 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     const sample = el.getAttribute('aria-label') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
     issues.push('First read: clipped or hidden ' + el.localName + ' "' + sample.slice(0, 64) + '"');
   }
-  if (spec.context && document.querySelector('.ev-finding')?.textContent !== spec.context.conclusion)
-    issues.push('First read: missing conclusion');
+  if (spec.context) {
+    const { source, date, limits, conclusion } = spec.context;
+    for (const [part, selector, text] of [
+      ['title', '.ev-intro h1', spec.title],
+      ['subtitle', '.ev-intro .ev-sub', spec.subtitle],
+      ['conclusion', '.ev-intro .ev-finding', conclusion],
+      ['source', '.ev-context p:first-child', 'Source: ' + source + ' · ' + date],
+      ['limits', '.ev-context p:last-child', 'Limits: ' + limits]
+    ]) {
+      if (document.querySelector(selector)?.textContent !== text)
+        issues.push('First read: missing or incorrect ' + part);
+    }
+  }
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = 1;
   colorCanvas.height = 1;
@@ -564,37 +620,9 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         issues.push(name + ': missing code "' + step.code.slice(0, 64) + '"');
     }
   }
-  const frames = Array.from(document.querySelectorAll('[data-ev-frame]'));
-  const required = (spec.blocks || []).flatMap(block => block._tag === 'Figure' ? block.frames : []);
-  for (const [i, frame] of required.entries()) {
-    const el = frames[i];
-    const report = what => issues.push('Figure "' + frame.label + '": ' + what);
-    if (!el) {
-      report('missing frame');
-      continue;
-    }
-    const art = frame.drawing;
-    const text = [frame.label, frame.caption, frame.equation,
-      ...(art?.labels || []).map(label => label.text),
-      ...(art?.notes || []).flatMap(note => [note.label, note.text])];
-    for (const item of text) {
-      if (item && !el.textContent.includes(item)) report('missing "' + item.slice(0, 64) + '"');
-    }
-    if (!art) continue;
-    const svg = el.querySelector('svg');
-    if (svg?.getAttribute('aria-label') !== art.alt) report('missing illustration or description');
-    const paths = svg?.querySelectorAll('path');
-    if (!paths || paths.length !== art.paths.length || Array.from(paths).some(path => !path.getTotalLength()))
-      report('missing or empty drawing paths');
-    if (svg?.querySelectorAll('text').length !== (art.labels?.length || 0) + (art.notes?.length || 0))
-      report('missing drawing labels or note markers');
-    for (const li of el.querySelectorAll('ol > li')) {
-      const marker = getComputedStyle(li, '::marker');
-      if (!showsContent(marker) ||
-          (marker.content === 'normal' && getComputedStyle(li).listStyleType === 'none'))
-        report('missing note number');
-    }
-  }
+  const figures = (spec.blocks || []).filter(b => b._tag === 'Figure');
+  issues.push(...(${checkFigures.toString()})(figures, showsContent, color => parseColor(color)[3] > 0));
+  if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy, selected, color => parseColor(color)[3] > 0));
   const expected = (spec.blocks || []).flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
@@ -694,7 +722,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
       issues.push('Chart "' + name + '": clipped or hidden evidence (' + clipped.length + '): ' + samples.join(', '));
     }
   }
-  for (const chart of [...charts, ...frames]) {
+  for (const chart of [...charts, ...document.querySelectorAll('[data-ev-frame]')]) {
     const labels = Array.from(chart.querySelectorAll('svg text'), el => ({
       text: el.textContent.trim(), box: el.getBoundingClientRect()
     })).sort((a, b) => a.box.left - b.box.left);
@@ -852,6 +880,26 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   return { width: innerWidth, scheme: isDark ? 'dark' : 'light', issues, mountedHtml: root ? root.outerHTML : '' };
   };
   const start = await inspect();
+  const checkChange = async (policy, selected) => {
+    const trial = await inspect(policy, selected);
+    for (const issue of trial.issues) {
+      const after = 'After interaction: ' + issue;
+      if (!start.issues.includes(issue) && !start.issues.includes(after)) start.issues.push(after);
+    }
+  };
+  if (retry) {
+    for (const policy of [0, 1, 2]) {
+      if (policy !== 0) {
+        document.querySelectorAll('.ev-choices [role=radio]')[policy]?.click();
+        await checkChange(policy, -1);
+      }
+      for (const [button, selected] of [[0, 0], [1, 1], [1, -1]]) {
+        document.querySelectorAll('.ev-bar-row')[button]?.click();
+        await checkChange(policy, selected);
+      }
+    }
+    return start;
+  }
   let changed = false;
   for (const panel of document.querySelectorAll('.ev-panel')) {
     const button = panel.querySelector('.ev-choices [role=radio][aria-checked=false], .ev-controls .ev-toggle, .ev-design[aria-pressed=false], .ev-analysis button[aria-pressed=false]');
@@ -867,12 +915,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     } else continue;
     changed = true;
   }
-  if (changed) {
-    const trial = await inspect();
-    for (const issue of trial.issues) {
-      if (!start.issues.includes(issue)) start.issues.push('After interaction: ' + issue);
-    }
-  }
+  if (changed) await checkChange();
   return start;
 })()`
 
@@ -1066,6 +1109,49 @@ export const checkBrowserHtml = (
   )
 }
 
+const readModelPage = (html: string) => {
+  const win = new Window()
+  try {
+    const doc = new win.DOMParser().parseFromString(html, "text/html")
+    const source = doc.getElementById("ev-model-json")
+    const saved = doc.getElementById("ev-spec-json")
+    if (!source || !saved) return undefined
+    const raw: unknown = JSON.parse(saved.textContent)
+    const { style, mode } = decodeVisualDocumentSync(raw)
+    return {
+      source: readSource(source.textContent),
+      options: { ...(style && { style }), ...(mode && { mode }) }
+    }
+  } catch {
+    // checkStaticHtml reports a source or document that it can't read.
+    return undefined
+  } finally {
+    win.close()
+  }
+}
+
+/**
+ * Builds the page again from its saved model and compares every byte. The browser check can only sample a page, and a
+ * stylesheet or script added later can contradict the model in ways that no list of samples covers.
+ */
+const checkModelPage = Effect.fnUntraced(
+  function* (html: string) {
+    const page = readModelPage(html)
+    if (!page) return []
+    const rebuilt = yield* compileVisualDocument(page.source, page.options)
+    return rebuilt.html === html
+      ? []
+      : [
+          "The page differs from what this compiler builds from its saved model. Recompile the source."
+        ]
+  },
+  Effect.catch((error) =>
+    Effect.succeed([
+      `Cannot rebuild the page from its saved model: ${error.message}`
+    ])
+  )
+)
+
 export const checkHtmlFile = (
   htmlPath: string,
   options?: { readonly browser?: boolean }
@@ -1083,7 +1169,10 @@ export const checkHtmlFile = (
       return [`Failed to read ${htmlPath}: ${readResult.error}`]
     }
 
-    const staticIssues = checkStaticHtml(readResult.text)
+    const staticIssues = [
+      ...checkStaticHtml(readResult.text),
+      ...(yield* checkModelPage(readResult.text))
+    ]
     if (options?.browser !== true) {
       return staticIssues
     }
