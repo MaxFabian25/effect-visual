@@ -7,8 +7,7 @@ const bunTests = "**/*[._]{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}".replace(
 )
 
 const callerMode = process.env["BUN_TEST_CALLER_MODE"]
-const options =
-  process.env[callerMode === undefined ? "BUN_OPTIONS" : "BUN_TEST_OPTIONS"]
+const options = process.env["BUN_TEST_OPTIONS"]
 const files = /(?:^|\s)["']?--(?:no-)?env-file(?:=|["']?(?:\s|$))/.test(
   options ?? ""
 )
@@ -35,7 +34,7 @@ export default defineConfig({
         return new ForksPoolWorker({ ...worker, env })
       }
     },
-    execArgv: files,
+    execArgv: callerMode === undefined ? [] : files,
     include: [bunTests],
     exclude: ["**/node_modules/**", "**/.*/**"],
     testTimeout: 30_000,
