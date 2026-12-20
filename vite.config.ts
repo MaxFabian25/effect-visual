@@ -16,6 +16,7 @@ const files = /(?:^|\s)["']?--(?:no-)?env-file(?:=|["']?(?:\s|$))/.test(
 
 export default defineConfig({
   envDir: false,
+  envPrefix: [],
   oxc: { include: /\.([cm]?ts|[jt]sx)$/ },
   test: {
     // test.env would overwrite changes made by Bun preloads.
