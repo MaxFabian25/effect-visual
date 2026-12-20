@@ -54,10 +54,8 @@ if (files?.length === 0) {
   const command = files
     ? [
         "bun",
-        "--no-env-file",
-        "--bun",
-        "vp",
-        "test",
+        "run",
+        "test:env",
         "related",
         "--run",
         "--no-passWithNoTests",

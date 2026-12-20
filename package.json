@@ -26,8 +26,9 @@
     "check": "bun run typecheck && bun run lint",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "test": "bun --no-env-file --bun vp test run",
+    "test": "bun run test:env run",
     "test:affected": "bun --no-env-file scripts/test-affected.ts",
+    "test:env": "export BUN_TEST_OPTIONS=\"$BUN_OPTIONS\"; [ -z \"$BUN_OPTIONS\" ] || export BUN_OPTIONS=; env bun --no-env-file scripts/run-tests.ts",
     "doctor": "effect-doctor --strict .",
     "verify:faults": "bun scripts/verify-faults.ts",
     "verify": "bun run check && bun run format:check && bun run test && bun run doctor && bun run verify:faults"
