@@ -3,7 +3,7 @@ import { spawn } from "bun"
 // Defer Bun's file loading and preloads to the test workers.
 const mode = process.env["NODE_ENV"] ?? "test"
 const tests = spawn(
-  [process.execPath, "--bun", "vp", "test", "run", ...Bun.argv.slice(2)],
+  [process.execPath, "--bun", "vp", "test", ...Bun.argv.slice(2)],
   {
     env: {
       ...process.env,
