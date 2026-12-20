@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "$schema": "./node_modules/effect-config/dist/effect-tsgo/schema.json",
   "extends": "effect-config/tsconfig/ui.json",
   "compilerOptions": {
     "target": "ES2022",
@@ -9,5 +9,5 @@
     "types": ["bun"],
     "allowImportingTsExtensions": false
   },
-  "include": ["src", "tests", "scripts", "vite.config.ts"]
+  "include": ["src", "tests", "scripts"]
 }

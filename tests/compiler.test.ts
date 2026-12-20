@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vite-plus/test"
+import { describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"

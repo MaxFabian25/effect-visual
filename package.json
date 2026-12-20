@@ -7,7 +7,7 @@
   "bin": {
     "effect-visual": "./src/cli/index.ts"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/MaxFabian25/effect-visual.git"
@@ -23,12 +23,11 @@
     "prepare": "effect-tsgo patch --typescript --oxlint",
     "typecheck": "effect-tsgo tsc --noEmit",
     "lint": "effect-tsgo oxlint --type-aware",
-    "check": "bun run typecheck && bun run lint",
+    "check": "effect-tsgo oxlint --type-aware --type-check",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "test": "bun run test:env run",
+    "test": "bun test",
     "test:affected": "bun --no-env-file scripts/test-affected.ts",
-    "test:env": "export BUN_TEST_OPTIONS=\"$BUN_OPTIONS\"; [ -z \"$BUN_OPTIONS\" ] || export BUN_OPTIONS=; env bun --no-env-file scripts/run-tests.ts",
     "doctor": "effect-doctor --strict .",
     "verify:faults": "bun scripts/verify-faults.ts",
     "verify": "bun run check && bun run format:check && bun run test && bun run doctor && bun run verify:faults"
@@ -41,19 +40,7 @@
     "happy-dom": "21.0.4"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.77.1",
-    "@oxlint/plugins": "1.97.0",
-    "@types/bun": "1.4.5",
-    "effect-config": "github:MaxFabian25/effect-config#4fa583a68d04f19943355a240c7b36c0e1a01e0a",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "typescript": "7.0.2",
-    "vite-plus": "1.11.1"
-  },
-  "overrides": {
-    "@oxlint/plugins": "1.97.0",
-    "oxlint": "1.97.0",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
-    "vitest": "5.1.2"
+    "@types/bun": "1.5.0",
+    "effect-config": "github:MaxFabian25/effect-config#942bcd40dfd8efa8300242b4b8bda2bcb65415e9"
   }
 }

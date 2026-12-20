@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test"
+import { expect, test } from "bun:test"
 import { Predicate, Schema } from "effect"
 import { braking, BrakingSchema } from "../src/models/braking.js"
 import { decodeVisualDocumentSync } from "../src/schema/index.js"

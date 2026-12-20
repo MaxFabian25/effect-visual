@@ -1,7 +1,7 @@
 import { HtmlServer } from "effect/ui/html"
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing"
 import { Locator, TestHost } from "effect/ui/testing"
-import { describe, expect, test } from "vite-plus/test"
+import { describe, expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { auditMarkup } from "effect-ui-extra/a11y"
