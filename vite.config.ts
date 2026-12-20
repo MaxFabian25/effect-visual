@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus"
+import { ForksPoolWorker } from "vite-plus/test/node"
 
 const bunTests = "**/*[._]{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}".replace(
   /[a-z]/g,
@@ -7,8 +8,6 @@ const bunTests = "**/*[._]{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}".replace(
 
 const callerMode = process.env["BUN_TEST_CALLER_MODE"]
 const options = process.env["BUN_TEST_OPTIONS"]
-// Only the Vite+ process needs the launcher's --no-env-file flag.
-if (callerMode !== undefined) delete process.env["BUN_OPTIONS"]
 const files = /(?:^|\s)["']?--(?:no-)?env-file(?:=|["']?(?:\s|$))/.test(
   options ?? ""
 )
@@ -19,9 +18,20 @@ export default defineConfig({
   envDir: false,
   oxc: { include: /\.([cm]?ts|[jt]sx)$/ },
   test: {
-    env: {
-      NODE_ENV: callerMode ?? "test",
-      ...(options === undefined ? {} : { BUN_OPTIONS: options })
+    // test.env would overwrite changes made by Bun preloads.
+    pool: {
+      name: "bun",
+      createPoolWorker(worker) {
+        const env = { ...worker.env }
+        if (callerMode !== undefined) {
+          env["NODE_ENV"] = callerMode
+          if (options === undefined) delete env["BUN_OPTIONS"]
+          else env["BUN_OPTIONS"] = options
+          delete env["BUN_TEST_OPTIONS"]
+          delete env["BUN_TEST_CALLER_MODE"]
+        }
+        return new ForksPoolWorker({ ...worker, env })
+      }
     },
     execArgv: files,
     include: [bunTests],
