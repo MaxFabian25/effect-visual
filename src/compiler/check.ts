@@ -6,6 +6,7 @@ import { auditAccessibleNames, auditMarkup } from "effect-ui-extra/a11y"
 import { Window } from "happy-dom"
 import { illustrate, ModelInputSchema } from "../models/index.js"
 import {
+  decodeVisualDocumentJsonSync,
   decodeVisualDocumentSync,
   VisualDocumentSchema
 } from "../schema/index.js"
@@ -65,7 +66,7 @@ const ConsoleResponseSchema = openStruct({
   )
 })
 
-const decodeJson = <S extends Schema.Decoder<unknown, never>>(
+const decodeJson = <S extends Schema.Top & Schema.Decoder<unknown, never>>(
   schema: S,
   raw: string
 ): Option.Option<S["Type"]> => {
@@ -75,14 +76,9 @@ const decodeJson = <S extends Schema.Decoder<unknown, never>>(
     .filter((line) => line.startsWith("{"))
   const candidate = lines.at(-1)
   if (candidate === undefined) return Option.none()
-  try {
-    const parsed: unknown = JSON.parse(candidate)
-    return Schema.decodeUnknownOption(schema, { onExcessProperty: "error" })(
-      parsed
-    )
-  } catch {
-    return Option.none()
-  }
+  return Schema.decodeOption(Schema.fromJsonString(schema), {
+    onExcessProperty: "error"
+  })(candidate)
 }
 
 const EXTERNAL_URL_RE = /^(?:https?:\/\/|\/\/)/i
@@ -280,10 +276,9 @@ const auditPage = (htmlText: string) => {
       try {
         const authored = readSource(source?.textContent ?? "")
         const generated = illustrate(authored)
-        const raw: unknown = JSON.parse(
+        const actual = decodeVisualDocumentJsonSync(
           doc.getElementById("ev-spec-json")?.textContent ?? ""
         )
-        const actual = decodeVisualDocumentSync(raw)
         const { style, mode } = actual
         saved = [authored, { ...(style && { style }), ...(mode && { mode }) }]
         const expected = decodeVisualDocumentSync({

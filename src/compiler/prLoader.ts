@@ -59,15 +59,18 @@ const GithubPrCommentSchema = openStruct({
 const SlurpedFilesSchema = Schema.Array(Schema.Array(GithubPrFileSchema))
 const SlurpedCommentsSchema = Schema.Array(Schema.Array(GithubPrCommentSchema))
 
-const decodePrMeta = Schema.decodeUnknownSync(GithubPrMetaSchema, {
-  onExcessProperty: "error"
-})
-const decodeSlurpedFiles = Schema.decodeUnknownSync(SlurpedFilesSchema, {
-  onExcessProperty: "error"
-})
-const decodeSlurpedComments = Schema.decodeUnknownSync(SlurpedCommentsSchema, {
-  onExcessProperty: "error"
-})
+const decodePrMeta = Schema.decodeEffect(
+  Schema.fromJsonString(GithubPrMetaSchema),
+  { onExcessProperty: "error" }
+)
+const decodeSlurpedFiles = Schema.decodeEffect(
+  Schema.fromJsonString(SlurpedFilesSchema),
+  { onExcessProperty: "error" }
+)
+const decodeSlurpedComments = Schema.decodeEffect(
+  Schema.fromJsonString(SlurpedCommentsSchema),
+  { onExcessProperty: "error" }
+)
 
 interface SpawnOutput {
   readonly exitCode: number
@@ -189,20 +192,18 @@ const normalizeGithubStatus = (raw?: string): FileStatus => {
 
 const parseJsonDecode = <T>(
   raw: string,
-  decode: (input: unknown) => T,
+  decode: (input: string) => Effect.Effect<T, Schema.SchemaError>,
   command: string
 ): Effect.Effect<T, PrSourceError> =>
-  Effect.try({
-    try: () => {
-      const parsed: unknown = JSON.parse(raw)
-      return decode(parsed)
-    },
-    catch: (error) =>
-      new PrSourceError({
-        command,
-        message: error instanceof Error ? error.message : String(error)
-      })
-  })
+  decode(raw).pipe(
+    Effect.mapError(
+      (error) =>
+        new PrSourceError({
+          command,
+          message: error.message
+        })
+    )
+  )
 
 const buildSummaryBullets = (
   files: ReadonlyArray<PrFile>,

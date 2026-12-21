@@ -259,6 +259,11 @@ export const compileVisualDocument = (
     }
   })
 
+const decodeJsonUnknown = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Unknown),
+  { onExcessProperty: "error" }
+)
+
 export const compileVisualFile = (
   inputPath: string,
   outputPath: string,
@@ -273,13 +278,14 @@ export const compileVisualFile = (
         })
     })
 
-    const parsed = yield* Effect.try({
-      try: (): unknown => JSON.parse(raw),
-      catch: (error) =>
-        new CompileError({
-          message: `Invalid JSON in ${inputPath}: ${error instanceof Error ? error.message : String(error)}`
-        })
-    })
+    const parsed = yield* decodeJsonUnknown(raw).pipe(
+      Effect.mapError(
+        (error) =>
+          new CompileError({
+            message: `Invalid JSON in ${inputPath}: ${error.message}`
+          })
+      )
+    )
 
     const result = yield* compileVisualDocument(parsed, options)
 
