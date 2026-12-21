@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { expect, test } from "vite-plus/test"
+import { expect, test } from "bun:test"
 import { Schema } from "effect"
 import { gears, GearsSchema } from "../src/models/gears.js"
 import { lookup, LookupSchema } from "../src/models/lookup.js"

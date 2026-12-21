@@ -124,6 +124,7 @@ const main = Effect.gen(function* () {
         EFFECT_TSGO_BIN,
         "oxlint",
         "--type-aware",
+        "--type-check",
         "src/schema/index.ts",
         "src/index.ts",
         "src/theme/styles.ts"
@@ -166,7 +167,13 @@ const main = Effect.gen(function* () {
           })
       })
       const res = yield* runCmd(
-        [EFFECT_TSGO_BIN, "oxlint", "--type-aware", plant.targetFile],
+        [
+          EFFECT_TSGO_BIN,
+          "oxlint",
+          "--type-aware",
+          "--type-check",
+          plant.targetFile
+        ],
         dir
       )
       if (res.exitCode !== 0 && res.output.includes(plant.expected)) {
