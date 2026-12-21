@@ -618,6 +618,73 @@ describe("Interactive MVU components", () => {
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
+  test("GraphView exposes optional node ariaLabel and renders toned edge strokes", async () => {
+    const tonedBlock = GraphBlockSchema.make({
+      title: "Decision Map",
+      ariaLabel: "Decision map graph",
+      nodes: [
+        {
+          id: "n1",
+          label: "Root goal",
+          ariaLabel: "Root goal (n1, Goal)",
+          tone: "default"
+        },
+        {
+          id: "n2",
+          label: "Should bonus s…",
+          ariaLabel: "Should bonus sit in COGS? (n2, Ask · Blocked)",
+          sub: "n2 · Ask · Blocked",
+          tone: "danger",
+          desc: "Should bonus sit in COGS?"
+        }
+      ],
+      edges: [{ from: "n1", to: "n2", tone: "danger", style: "dashed" }]
+    })
+
+    const rendered = await Effect.runPromise(
+      HtmlServer.renderToHtml(GraphView, { block: tonedBlock })
+    )
+    expect(auditMarkup(rendered.html)).toEqual([])
+    const win = new Window()
+    try {
+      const page = new win.DOMParser().parseFromString(
+        rendered.html,
+        "text/html"
+      )
+      const edgePath = page.querySelector('svg path[stroke="var(--ev-danger)"]')
+      expect(edgePath).not.toBeNull()
+      expect(edgePath?.getAttribute("stroke-dasharray")).toBe("5 4")
+      const markerRef = edgePath?.getAttribute("marker-end") ?? ""
+      const markerId = markerRef.replace(/^url\(#|\)$/gu, "")
+      expect(markerId.length).toBeGreaterThan(0)
+      const markerPath = page.querySelector(`marker[id="${markerId}"] path`)
+      expect(markerPath?.getAttribute("fill")).toBe("var(--ev-danger)")
+
+      const buttons = [...page.querySelectorAll("button.ev-node")]
+      const blockedButton = buttons.find(
+        (b) => b.textContent === "Should bonus s…"
+      )
+      expect(blockedButton?.getAttribute("aria-label")).toBe(
+        "Should bonus sit in COGS? (n2, Ask · Blocked)"
+      )
+    } finally {
+      win.close()
+    }
+
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GraphView, { block: tonedBlock })
+      s.click(
+        HtmlLocator.role("button", {
+          name: "Should bonus sit in COGS? (n2, Ask · Blocked)"
+        })
+      )
+        .expect(Locator.text("Upstream: 1"))
+        .toExist()
+        .expect(Locator.text("Downstream: 0"))
+        .toExist()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
   test("a sequence starts complete and keeps both messages readable while tracing a step", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SequenceView, { block: sequenceBlock })
