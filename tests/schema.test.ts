@@ -18,10 +18,10 @@ describe("VisualDocument schema", () => {
           "title": "Service Graph",
           "ariaLabel": "Service dependency graph",
           "nodes": [
-            { "id": "api", "label": "API", "tone": "accent" },
+            { "id": "api", "label": "API", "ariaLabel": "Application API service", "tone": "accent" },
             { "id": "db", "label": "Postgres", "tone": "ok" }
           ],
-          "edges": [{ "from": "api", "to": "db", "label": "queries" }]
+          "edges": [{ "from": "api", "to": "db", "label": "queries", "tone": "ok" }]
         },
         {
           "_tag": "Playground",

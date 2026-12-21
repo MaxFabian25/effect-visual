@@ -34,6 +34,7 @@ export type GraphGroup = typeof GraphGroupSchema.Type
 export const GraphNodeSchema = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
+  ariaLabel: Schema.optional(Schema.String),
   sub: Schema.optional(Schema.String),
   group: Schema.optional(Schema.String),
   tone: Schema.optional(ToneSchema),
@@ -46,7 +47,8 @@ export const GraphEdgeSchema = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   label: Schema.optional(Schema.String),
-  style: Schema.optional(Schema.Literals(["solid", "dashed"]))
+  style: Schema.optional(Schema.Literals(["solid", "dashed"])),
+  tone: Schema.optional(ToneSchema)
 })
 export type GraphEdge = typeof GraphEdgeSchema.Type
 

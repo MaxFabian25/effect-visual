@@ -122,6 +122,12 @@ export const GraphView = GraphDef.make({
     const layout = computeGraphLayout(block.nodes, block.edges, containerWidth)
     const groups = block.groups ?? []
     const arrow = h.id("arrow")
+    const toneArrows = {
+      accent: { id: h.id("arrow-accent"), fill: toneColors("accent").stroke },
+      ok: { id: h.id("arrow-ok"), fill: toneColors("ok").stroke },
+      warn: { id: h.id("arrow-warn"), fill: toneColors("warn").stroke },
+      danger: { id: h.id("arrow-danger"), fill: toneColors("danger").stroke }
+    } as const
 
     const nodeMap = new Map<string, GraphNode>()
     const outgoing = new Map<string, Array<GraphEdge>>()
@@ -207,7 +213,24 @@ export const GraphView = GraphDef.make({
                         d: "M0 0L8 4L0 8Z",
                         fill: "var(--ev-fg-muted)"
                       })
-                    )
+                    ),
+                  ...Object.values(toneArrows).map((marker) =>
+                    h.marker
+                      .attrs({
+                        id: marker.id,
+                        markerWidth: "8",
+                        markerHeight: "8",
+                        refX: "8",
+                        refY: "4",
+                        orient: "auto"
+                      })
+                      .children(
+                        h.path.attrs({
+                          d: "M0 0L8 4L0 8Z",
+                          fill: marker.fill
+                        })
+                      )
+                  )
                 ),
                 h.g.children(
                   ...layout.edges.map((pe) => {
@@ -228,9 +251,20 @@ export const GraphView = GraphDef.make({
                         ((blast.downstream.has(pe.from) ||
                           pe.from === selectedNode.id) &&
                           blast.downstream.has(pe.to)))
+                    const edgeTone =
+                      pe.edge.tone !== undefined && pe.edge.tone !== "default"
+                        ? pe.edge.tone
+                        : undefined
                     const stroke = highlighted
-                      ? "var(--ev-accent)"
-                      : "var(--ev-fg-muted)"
+                      ? toneArrows.accent.fill
+                      : edgeTone !== undefined
+                        ? toneArrows[edgeTone].fill
+                        : "var(--ev-fg-muted)"
+                    const markerId = highlighted
+                      ? toneArrows.accent.id
+                      : edgeTone !== undefined
+                        ? toneArrows[edgeTone].id
+                        : arrow
 
                     return h.g
                       .attrs(dimmed ? { opacity: "0.25" } : {})
@@ -239,7 +273,7 @@ export const GraphView = GraphDef.make({
                           d: pe.d,
                           fill: "none",
                           stroke,
-                          "marker-end": `url(#${arrow})`,
+                          "marker-end": `url(#${markerId})`,
                           "stroke-width": highlighted ? "2" : "1.5",
                           ...(pe.edge.style === "dashed" || pe.isBackEdge
                             ? { "stroke-dasharray": "5 4" }
@@ -376,7 +410,10 @@ export const GraphView = GraphDef.make({
                     type: "button",
                     "data-ev-first-read": "",
                     "aria-pressed":
-                      model.selectedNodeId === node.id ? "true" : "false"
+                      model.selectedNodeId === node.id ? "true" : "false",
+                    ...(node.ariaLabel !== undefined
+                      ? { "aria-label": node.ariaLabel }
+                      : {})
                   })
                   .on("click", GraphMessage.SelectNode({ nodeId: node.id }))
                   .children(node.label),
