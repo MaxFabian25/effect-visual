@@ -1,7 +1,7 @@
 import * as BrowserHost from "effect/ui/html/BrowserHost"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { decodeVisualDocumentSync } from "../schema/index.js"
+import { decodeVisualDocumentJsonSync } from "../schema/index.js"
 import { VisualApp } from "../ui/App.js"
 
 const mountVisualApp = (): void => {
@@ -12,8 +12,7 @@ const mountVisualApp = (): void => {
   const rawText = specEl.textContent ?? ""
   if (rawText.trim().length === 0) return
 
-  const rawJson: unknown = JSON.parse(rawText)
-  const doc = decodeVisualDocumentSync(rawJson)
+  const doc = decodeVisualDocumentJsonSync(rawText)
 
   if (doc.mode === "standalone") {
     document.body.dataset.mode = "standalone"

@@ -34,8 +34,18 @@ const decodeSync = Schema.decodeUnknownSync(VisualDocumentSchema, {
   onExcessProperty: "error"
 })
 
+const decodeJsonSync = Schema.decodeSync(
+  Schema.fromJsonString(VisualDocumentSchema),
+  {
+    onExcessProperty: "error"
+  }
+)
+
 export const decodeVisualDocumentSync = (input: unknown): VisualDocument =>
   decodeSync(input)
+
+export const decodeVisualDocumentJsonSync = (raw: string): VisualDocument =>
+  decodeJsonSync(raw)
 
 export const decodeVisualDocument = (
   input: unknown
