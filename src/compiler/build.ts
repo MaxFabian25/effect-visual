@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import * as path from "node:path"
 import { Effect, Predicate, Schema } from "effect"
@@ -99,9 +98,13 @@ const bundleClientEntry = (
           import.meta.dirname,
           "../client/entry.ts"
         )
-        const directFuzzyPath = path.resolve(
-          import.meta.dirname,
-          "../../node_modules/effect-ui-extra/src/widgets/fuzzy.ts"
+        // The whole widget index would add 86 KB to a pull request page. The
+        // package sits beside this one when another project installs both.
+        const directFuzzyPath = path.join(
+          path.dirname(
+            Bun.resolveSync("effect-ui-extra/widgets", import.meta.dirname)
+          ),
+          "fuzzy.ts"
         )
         const built = await Bun.build({
           entrypoints: [entryPath],
@@ -121,11 +124,10 @@ const bundleClientEntry = (
                     loader: "ts"
                   })
                 )
-                if (existsSync(directFuzzyPath))
-                  build.onResolve(
-                    { filter: /^effect-ui-extra\/widgets$/ },
-                    () => ({ path: directFuzzyPath })
-                  )
+                build.onResolve(
+                  { filter: /^effect-ui-extra\/widgets$/ },
+                  () => ({ path: directFuzzyPath })
+                )
               }
             }
           ]
