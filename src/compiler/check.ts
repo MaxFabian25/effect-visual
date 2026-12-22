@@ -11,6 +11,7 @@ import {
   VisualDocumentSchema
 } from "../schema/index.js"
 import { compileVisualDocument } from "./build.js"
+import { checkExplanation } from "./checkExplanation.js"
 import { checkFigures } from "./checkFigures.js"
 import { checkRetry } from "./checkRetry.js"
 
@@ -80,6 +81,11 @@ const decodeJson = <S extends Schema.Top & Schema.Decoder<unknown, never>>(
     onExcessProperty: "error"
   })(candidate)
 }
+
+/** The main element of a page that is rendered while compiling. It has no script and no saved spec. */
+const EXPLANATION = "main[data-ev-explanation]"
+/** What the browser check waits for. */
+const READY = `.ev-root[data-ev-mounted="true"], ${EXPLANATION}`
 
 const EXTERNAL_URL_RE = /^(?:https?:\/\/|\/\/)/i
 const CSS_EXTERNAL_URL_RE =
@@ -295,6 +301,18 @@ const auditPage = (htmlText: string) => {
       }
     }
 
+    if (doc.querySelector(EXPLANATION)) {
+      if (doc.querySelector("script"))
+        issues.push("Static check: an explanation page has a <script>.")
+      for (const el of Array.from(doc.querySelectorAll("*"))) {
+        const handler = el.getAttributeNames().find((name) => /^on/i.test(name))
+        if (handler !== undefined)
+          issues.push(
+            `Static check: an explanation page runs a script from <${el.tagName.toLowerCase()} ${handler}>.`
+          )
+      }
+    }
+
     const styleElements = Array.from(doc.querySelectorAll("style"))
     const allCss = styleElements.map((el) => el.textContent ?? "").join("\n")
 
@@ -467,7 +485,8 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
-  const root = document.querySelector('.ev-root[data-ev-mounted="true"]');
+  const explanation = document.querySelector('${EXPLANATION}');
+  const root = explanation ?? document.querySelector('.ev-root[data-ev-mounted="true"]');
   if (!root) {
     issues.push('missing mounted .ev-root[data-ev-mounted="true"]');
   }
@@ -495,6 +514,11 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   if (retry) {
     for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p, .ev-choices button, .ev-chart-readout output, .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span'))
       firstRead.add(el);
+  }
+  if (explanation) {
+    for (const el of [explanation, ...explanation.querySelectorAll('*')]) {
+      if (el.localName === 'img' || (hasDirectText(el) && !el.matches('script, style'))) firstRead.add(el);
+    }
   }
   for (const part of Array.from(firstRead)) {
     for (const el of part.querySelectorAll('*')) {
@@ -529,10 +553,11 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     return true;
   };
 
-  const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  const spec = explanation ? { blocks: [] } : JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  if (explanation) issues.push(...(${checkExplanation.toString()})(explanation));
   for (const el of firstRead) {
-    if (fits(el) || (el instanceof HTMLElement && !el.textContent.trim())) continue;
-    const sample = el.getAttribute('aria-label') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
+    if (fits(el) || (el instanceof HTMLElement && el.localName !== 'img' && !el.textContent.trim())) continue;
+    const sample = el.getAttribute('aria-label') || el.getAttribute('alt') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
     issues.push('First read: clipped or hidden ' + el.localName + ' "' + sample.slice(0, 64) + '"');
   }
   if (spec.context) {
@@ -995,7 +1020,7 @@ export const checkBrowserHtml = (
                 "--session",
                 sessionId,
                 "wait",
-                '.ev-root[data-ev-mounted="true"]',
+                READY,
                 "--timeout",
                 "5000"
               ])

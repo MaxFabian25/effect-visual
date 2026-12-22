@@ -1,6 +1,6 @@
 # effect-visual
 
-Turn one JSON document into a visual explanation for T3 or a saved HTML file. The data, controls, runtime, Latin Geist and Geist Mono fonts, and their font licenses travel with the file. A separate workbench supports interactive code review.
+Turn one JSON document into a visual explanation for T3 or a saved HTML file. The data, controls, runtime, Latin Geist and Geist Mono fonts, and their font licenses travel with the file. A pull request gets a page of its own that explains the idea and the outcome.
 
 ## Stack
 
@@ -8,6 +8,41 @@ Turn one JSON document into a visual explanation for T3 or a saved HTML file. Th
 - **Core**: Effect 4
 - **UI & theme**: `effect/ui`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega`, `maia`, and spring motion)
 - **Tooling**: TypeScript 7 (`strict`, `exactOptionalPropertyTypes`), `effect-config`, `effect-tsgo` (`tsc` + `oxlint --type-aware`), `bun fmt`, `effect-doctor`
+
+## Explain a pull request
+
+A reader who reads no code can follow this page from top to bottom, without clicking anything. It is the default for a pull request.
+
+```bash
+bun install --frozen-lockfile
+bun src/cli/index.ts pr --pr 123 --repo owner/repo --out-spec page.json
+bun src/cli/index.ts compile --input page.json --output page.html --check
+bun src/cli/index.ts check --browser page.html
+```
+
+1. `pr` writes a starter with the title and the facts of the pull request. It also prints how many sections and words the page may have, which depends on the changed lines of code. Tests, lockfiles and docs don't count. Use `--local` for a branch that has no pull request yet.
+2. Write the `lead`, the `sections` and the `limits`. The starter doesn't compile before they are written.
+3. `compile` makes one HTML file with its fonts and images inside. The page has no script, prints well and follows the reader's light or dark setting. Pass `--mode t3` to use the colours of T3.
+
+Choose each figure by the question that the reader has. The page works out the positions, lengths and verdicts from the values that you write.
+
+| Figure     | Question                                               |
+| ---------- | ------------------------------------------------------ |
+| `Fit`      | Do two parts belong together?                          |
+| `Steps`    | In which order does it happen, and where does it stop? |
+| `Timeline` | When does each thing happen, and in how many places?   |
+| `Amounts`  | How much is it, and is that too much?                  |
+| `Layers`   | What is it made of, and how do the parts connect?      |
+| `Views`    | What does a person see, on a screen or in a terminal?  |
+| `Drawing`  | What does the thing itself look like?                  |
+
+`effect-visual schema` prints the fields and an example of each figure. Two pull requests of this repository are explained as examples, [a small one](examples/explanation-small.json) and [a large one](examples/explanation-large.json).
+
+The workbench shows every changed file with its diff, its imports and the review comments. Ask for it with `--workbench`:
+
+```bash
+bun src/cli/index.ts pr --pr 123 --repo owner/repo --workbench --out-spec pr.json --compile pr.html
+```
 
 ## An explanation you can print
 
@@ -144,17 +179,20 @@ Open both files and try 1 h, 2 h and Reset. Check that the fixed column, daily m
 ## CLI
 
 ```bash
-# Compile a JSON visual spec into a self-contained HTML file
+# Compile a JSON input into a self-contained HTML file (an explanation takes no --style or --title)
 effect-visual compile --input spec.json --output out.html [--style nova|vega|maia] [--mode t3|standalone] [--title "..."] [--check]
 
-# Build a PR workbench spec (and optionally compile it) from GitHub or a local branch
-effect-visual pr --pr 123 --repo owner/repo --out-spec pr.json --compile pr.html
-effect-visual pr --local --base origin/main --out-spec local.json --compile local.html
+# Write a starter that explains a pull request or a local branch
+effect-visual pr --pr 123 --repo owner/repo --out-spec page.json
+effect-visual pr --local --base origin/main --out-spec page.json
+
+# Build the interactive workbench instead, and optionally compile it
+effect-visual pr --pr 123 --repo owner/repo --workbench --out-spec pr.json --compile pr.html
 
 # Audit compiled HTML files (static checks + optional headless browser checks)
 effect-visual check out.html [--browser]
 
-# Print the supported JSON document schema and block kinds
+# Print the fields of an explanation, the models, the document schema and the block kinds
 effect-visual schema
 ```
 

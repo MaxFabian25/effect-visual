@@ -18,7 +18,11 @@ const colors: Record<FigurePaint, string> = {
 
 const reading = { "data-ev-first-read": "" }
 
-const renderDrawing = <M>(h: Html.H<M>, art: FigureDrawing, height: number) =>
+export const renderDrawing = <M>(
+  h: Html.H<M>,
+  art: FigureDrawing,
+  height: number
+) =>
   h.svg
     .attrs({
       ...reading,

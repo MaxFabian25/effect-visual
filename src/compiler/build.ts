@@ -1,51 +1,30 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import * as path from "node:path"
 import { Effect, Predicate, Schema } from "effect"
+import { HtmlServer } from "effect/ui/html"
+import { countWords, overAllowance, plainText } from "../core/explanation.js"
 import { CompileError, SpecDecodeError } from "../errors.js"
 import { illustrate, ModelInputSchema } from "../models/index.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
+import { decodeExplanation } from "../schema/explanation.js"
 import { decodeVisualDocument } from "../schema/index.js"
 import type { VisualDocument } from "../schema/index.js"
+import { explanationStyles } from "../theme/explanation.js"
 import {
   auditAllThemePresets,
   generateVisualStylesheet
 } from "../theme/styles.js"
+import { ExplanationPage } from "../ui/ExplanationView.js"
+import { embedFont, embedImages } from "./embed.js"
 
 const T3_BYTE_WARN_THRESHOLD = 512_000
-
-const embedFont = (name: "geist" | "geist-mono", family: string) =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const pkg = `@fontsource-variable/${name}`
-      const [font, license] = await Promise.all([
-        readFile(
-          new URL(
-            import.meta.resolve(`${pkg}/files/${name}-latin-wght-normal.woff2`)
-          ),
-          { signal }
-        ),
-        readFile(new URL(import.meta.resolve(`${pkg}/LICENSE`)), {
-          encoding: "utf8",
-          signal
-        })
-      ])
-      return `/* ${license} */
-@font-face {
-  font-family: '${family}';
-  font-weight: 100 900;
-  src: url(data:font/woff2;base64,${font.toString("base64")}) format('woff2');
-}`
-    },
-    catch: (error) =>
-      new CompileError({
-        message: `Failed to embed ${family}: ${error instanceof Error ? error.message : String(error)}`
-      })
-  })
 
 export interface CompileOptions {
   readonly style?: ThemeStyle
   readonly mode?: RenderMode
   readonly title?: string
+  /** The folder that the image paths of an explanation start from. A file's own folder is the default. */
+  readonly baseDir?: string
 }
 
 export interface CompileResult {
@@ -53,7 +32,8 @@ export interface CompileResult {
   readonly bytes: number
   readonly bundleBytes: number
   readonly warnings: ReadonlyArray<string>
-  readonly doc: VisualDocument
+  /** The document with its defaults filled in. An explanation has none. */
+  readonly doc?: VisualDocument
 }
 
 export const safeJsonForScript = (obj: unknown): string =>
@@ -157,6 +137,74 @@ const bundleClientEntry = (
   )
 }
 
+const t3SizeWarnings = (
+  mode: RenderMode,
+  bytes: number,
+  advice: string
+): ReadonlyArray<string> =>
+  mode === "t3" && bytes > T3_BYTE_WARN_THRESHOLD
+    ? [
+        `Compiled HTML is ${String(bytes)} bytes in t3 mode (> ${String(T3_BYTE_WARN_THRESHOLD)} bytes). ${advice}`
+      ]
+    : []
+
+const compileExplanation = Effect.fnUntraced(function* (
+  input: unknown,
+  options: CompileOptions = {}
+): Effect.fn.Return<CompileResult, SpecDecodeError | CompileError> {
+  if (options.style !== undefined)
+    return yield* new CompileError({
+      message:
+        "An explanation has one look of its own, so it takes no style. Omit --style."
+    })
+  if (options.title !== undefined)
+    return yield* new CompileError({
+      message:
+        "An explanation carries its own title. Change it in the input and omit --title."
+    })
+  const explanation = yield* decodeExplanation(input)
+  const page = yield* HtmlServer.renderToHtml(ExplanationPage, {
+    explanation: yield* embedImages(explanation, options.baseDir)
+  })
+  if (page.failures.length > 0)
+    return yield* new CompileError({
+      message: `The explanation could not be drawn: ${page.failures.map(String).join("; ")}`
+    })
+
+  const tooLong = overAllowance(explanation.source.changed.core, {
+    sections: explanation.sections.length,
+    words: countWords(page.html)
+  })
+  if (tooLong !== undefined)
+    return yield* new CompileError({ message: tooLong })
+
+  const mode = options.mode ?? "standalone"
+  const html = [
+    '<!doctype html><html lang="en"><head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    `<title>${escapeHtml(plainText(explanation.title))}</title>`,
+    "<style>",
+    yield* embedFont("geist", "Geist"),
+    yield* embedFont("geist-mono", "Geist Mono"),
+    explanationStyles,
+    `</style></head><body data-mode="${mode}">`,
+    page.html,
+    "</body></html>"
+  ].join("\n")
+  const bytes = Buffer.byteLength(html, "utf8")
+  return {
+    html,
+    bytes,
+    bundleBytes: 0,
+    warnings: t3SizeWarnings(
+      mode,
+      bytes,
+      "Consider --mode standalone or smaller images."
+    )
+  }
+})
+
 const decodeModel = Schema.decodeUnknownEffect(ModelInputSchema, {
   onExcessProperty: "error"
 })
@@ -166,6 +214,9 @@ export const compileVisualDocument = (
   options?: CompileOptions
 ): Effect.Effect<CompileResult, SpecDecodeError | CompileError> =>
   Effect.gen(function* () {
+    if (Predicate.hasProperty(input, "explanation"))
+      return yield* compileExplanation(input, options)
+
     const source = Predicate.hasProperty(input, "model")
       ? yield* decodeModel(input).pipe(
           Effect.mapError(
@@ -244,13 +295,11 @@ export const compileVisualDocument = (
 
     const bytes = Buffer.byteLength(html, "utf8")
     const bundleBytes = Buffer.byteLength(safeBundle, "utf8")
-    const warnings: Array<string> = []
-
-    if (mode === "t3" && bytes > T3_BYTE_WARN_THRESHOLD) {
-      warnings.push(
-        `Compiled HTML is ${String(bytes)} bytes in t3 mode (> ${String(T3_BYTE_WARN_THRESHOLD)} bytes). Consider --mode standalone or collapsing mechanical diffs.`
-      )
-    }
+    const warnings = t3SizeWarnings(
+      mode,
+      bytes,
+      "Consider --mode standalone or collapsing mechanical diffs."
+    )
 
     return {
       html,
@@ -289,7 +338,10 @@ export const compileVisualFile = (
       )
     )
 
-    const result = yield* compileVisualDocument(parsed, options)
+    const result = yield* compileVisualDocument(parsed, {
+      baseDir: path.dirname(path.resolve(inputPath)),
+      ...options
+    })
 
     yield* Effect.tryPromise({
       try: async (signal) => {

@@ -26,6 +26,8 @@ function relatedFiles(base: string) {
     if (/^examples\/[\w-]+\.json$/.test(file)) {
       inputs.add("tests/examples.test.ts")
       inputs.add("tests/decisions.test.ts")
+      inputs.add("tests/explanation.test.ts")
+      inputs.add("tests/explanationBrowser.test.ts")
     } else if (/^tests\/[\w-]+\.test\.ts$/.test(file)) {
       inputs.add(file)
     } else {

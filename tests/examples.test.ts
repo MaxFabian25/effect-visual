@@ -40,6 +40,7 @@ test.each(names)(
       const { html, doc, warnings } = await Effect.runPromise(
         compileVisualDocument(input, { mode })
       )
+      if (!doc) throw new Error("Missing document")
       expect(warnings).toEqual([])
       expect(checkStaticHtml(html)).toEqual([])
       expect(doc.blocks).toEqual(input.blocks)

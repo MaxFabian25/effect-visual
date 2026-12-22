@@ -1,0 +1,389 @@
+import { instantValue } from "../schema/explanation.js"
+import type { ExplanationFigure, Instant } from "../schema/explanation.js"
+import {
+  formatAmount,
+  formatNumber,
+  plainText,
+  textParts
+} from "./explanation.js"
+
+type FigureOf<Tag extends ExplanationFigure["_tag"]> = Extract<
+  ExplanationFigure,
+  { readonly _tag: Tag }
+>
+export type FitFigure = FigureOf<"Fit">
+export type StepsFigure = FigureOf<"Steps">
+export type TimelineFigure = FigureOf<"Timeline">
+export type AmountsFigure = FigureOf<"Amounts">
+export type LayersFigure = FigureOf<"Layers">
+export type ViewsFigure = FigureOf<"Views">
+export type DrawingFigure = FigureOf<"Drawing">
+
+/* ---------- ROOM FOR WORDS ---------- */
+
+/** The figure on a 360 px phone and on a 728 px page. A label is placed so that it fits on both. */
+const PHONE = 328
+const PAGE = 664
+
+/** Geist Mono advances exactly 0.6 em. The value for Geist is a cautious average. */
+const ADVANCE = { code: 0.6, text: 0.52 }
+
+const widthOf = (text: string, size: "phone" | "page" = "phone"): number =>
+  textParts(text).reduce(
+    (width, part) =>
+      width +
+      part.text.length *
+        (part.code
+          ? ADVANCE.code * (size === "phone" ? 13 : 14)
+          : ADVANCE.text * (size === "phone" ? 14 : 15)),
+    0
+  )
+
+/** The column of names at the left, wide enough for the longest one up to a limit. */
+const namesWidth = (names: ReadonlyArray<string>): number =>
+  Math.round(
+    Math.min(
+      190,
+      Math.max(112, ...names.map((name) => widthOf(name, "page") + 12))
+    )
+  )
+
+type Side = "left" | "right"
+
+/** The side of a line on which its label has room. Without room on either, the wider side, where the label wraps. */
+const sideOfLine = (at: number, width: number, label: string): Side => {
+  const needed = widthOf(label) + 12
+  const left = (at / 100) * width
+  if (left >= needed) return "left"
+  return width - left >= needed || at < 50 ? "right" : "left"
+}
+
+const sentence = (parts: ReadonlyArray<string>) =>
+  parts.map((part) => plainText(part).replace(/([^.!?])$/u, "$1.")).join(" ")
+
+const marked = (mark: boolean | undefined) => (mark ? " (marked)" : "")
+
+/* ---------- FIT ---------- */
+
+/** Each version has its own edge, by its place among the versions, so only equal versions close. */
+export const fitVersions = ({ states }: FitFigure): ReadonlyArray<string> => [
+  ...new Set(states.flatMap(({ left, right }) => [left.version, right.version]))
+]
+
+export const fits = ({ left, right }: FitFigure["states"][number]): boolean =>
+  left.version === right.version
+
+export const describeFit = (figure: FitFigure): string =>
+  sentence(
+    figure.states.map((state) => {
+      const half = (name: string, { name: part, version }: typeof state.left) =>
+        `${name}: ${part} ${version}`
+      return `${state.when}, ${state.note}. ${half(figure.left, state.left)}. ${half(figure.right, state.right)}. The two ${fits(state) ? "fit" : "don’t fit"}.`
+    })
+  )
+
+/* ---------- STEPS ---------- */
+
+type StepRow = StepsFigure["rows"][number]
+
+export const isSkipped = ({ stop }: StepRow, index: number): boolean =>
+  stop !== undefined && index >= stop.after
+
+/** The stop line, as a share of the row, and the side on which its text has room. */
+export const stopLine = ({ steps, stop }: StepRow) => {
+  if (stop === undefined) return undefined
+  const at = (stop.after / steps.length) * 100
+  return { at, side: sideOfLine(at, PHONE, stop.text), text: stop.text }
+}
+
+/** On a phone, steps stand below each other when their words don't fit in columns. */
+export const stepsStack = ({ rows }: StepsFigure): boolean =>
+  rows.some(({ steps }) => {
+    const room = PHONE / steps.length - 17
+    return (
+      steps.length > 4 ||
+      steps.some(
+        ({ text }) =>
+          widthOf(text) > room * 3 ||
+          text.split(/\s+/u).some((word) => widthOf(word) > room)
+      )
+    )
+  })
+
+export const describeSteps = ({ rows }: StepsFigure): string =>
+  sentence(
+    rows.flatMap((row) => {
+      const names = row.steps.map(({ text, mark }) => text + marked(mark))
+      const { stop } = row
+      if (stop === undefined) return [`${row.label}: ${names.join(", then ")}`]
+      const missed = names.slice(stop.after)
+      return [
+        `${row.label}: ${names.slice(0, stop.after).join(", then ")}`,
+        `There it ends: ${stop.text}`,
+        ...(missed.length > 0 ? [`Not reached: ${missed.join(", ")}`] : [])
+      ]
+    })
+  )
+
+/* ---------- TIMELINE ---------- */
+
+const formatInstant = (unit: string, at: Instant): string =>
+  typeof at === "number" ? formatAmount(at, unit) : at
+
+export const formatLength = (unit: string, from: Instant, to: Instant) => {
+  const length = instantValue(unit, to) - instantValue(unit, from)
+  if (unit !== "clock")
+    return formatAmount(Number(length.toPrecision(12)), unit)
+  const hours = Math.floor(length / 60)
+  const minutes = length % 60
+  return [
+    hours > 0 ? `${String(hours)} h` : "",
+    minutes > 0 || hours === 0 ? `${String(minutes)} min` : ""
+  ]
+    .filter((part) => part !== "")
+    .join(" ")
+}
+
+/** A place on a scale, in percent, with the text that stands there. */
+export interface PlacedText {
+  readonly at: number
+  readonly text: string
+}
+
+export interface TimelineSpan {
+  readonly from: number
+  readonly to: number
+  readonly text: string
+  readonly mark: boolean
+  /** The span goes on past the edge of the scale, so it is drawn without an end. */
+  readonly opens: boolean
+  readonly runsOn: boolean
+  /** The next span begins where this one ends. */
+  readonly meetsNext: boolean
+  /** The label stands to the right or left of `at`, inside the span or beside it. */
+  readonly label: {
+    readonly inside: boolean
+    readonly at: number
+    readonly side: Side
+  }
+}
+
+export interface PlacedLine extends PlacedText {
+  readonly side: Side
+}
+
+export const layoutTimeline = (figure: TimelineFigure) => {
+  const { unit, moment } = figure
+  const start = instantValue(unit, figure.from)
+  const range = instantValue(unit, figure.to) - start
+  const place = (at: Instant) =>
+    ((instantValue(unit, at) - start) / range) * 100
+  const px = (share: number) => (share / 100) * PHONE
+  const line = moment ? place(moment.at) : undefined
+  // A scale that starts at zero starts with the thing itself. Any other one shows a piece of a longer time.
+  const isPiece = unit === "clock" || start !== 0
+
+  const momentText = moment
+    ? `${moment.text} \`${formatInstant(unit, moment.at)}\``
+    : ""
+
+  const layoutSpans = (
+    spans: TimelineFigure["panels"][number]["lanes"][number]["spans"]
+  ): ReadonlyArray<TimelineSpan> =>
+    spans.map((span, index) => {
+      const from = place(span.from)
+      const to = place(span.to)
+      const next = spans[index + 1]
+      const nextFrom = next ? place(next.from) : 100
+      const previous = spans[index - 1]
+      const previousTo = previous ? place(previous.to) : 0
+      const needed = widthOf(span.text) + 12
+      const cut = (low: number, high: number) =>
+        line !== undefined && line > low && line < high
+
+      const besideStart = !cut(from, from + (needed / PHONE) * 100)
+      const label = ((): TimelineSpan["label"] => {
+        if (besideStart && px(to - from) >= needed)
+          return { inside: true, at: from, side: "right" }
+        if (line !== undefined && cut(from, to) && px(to - line) >= needed)
+          return { inside: true, at: line, side: "right" }
+        const roomAfter = cut(to, nextFrom) ? (line ?? nextFrom) : nextFrom
+        if (px(roomAfter - to) >= needed)
+          return { inside: false, at: to, side: "right" }
+        const roomBefore = cut(previousTo, from)
+          ? (line ?? previousTo)
+          : previousTo
+        if (px(from - roomBefore) >= needed)
+          return { inside: false, at: from, side: "left" }
+        return { inside: true, at: from, side: "right" }
+      })()
+
+      return {
+        from,
+        to,
+        text: span.text,
+        mark: span.mark === true,
+        opens: isPiece && from === 0,
+        runsOn: to === 100,
+        meetsNext: next !== undefined && nextFrom === to,
+        label
+      }
+    })
+
+  return {
+    names: namesWidth(
+      figure.panels.flatMap(({ lanes }) => lanes.map(({ name }) => name))
+    ),
+    // Only the last number carries the unit, so that the others have room.
+    ticks: figure.ticks.map((tick, index) => ({
+      at: place(tick),
+      text:
+        typeof tick === "number" && index < figure.ticks.length - 1
+          ? formatNumber(tick)
+          : formatInstant(unit, tick)
+    })),
+    moment:
+      line === undefined
+        ? undefined
+        : {
+            at: line,
+            text: momentText,
+            side: sideOfLine(line, PHONE, momentText)
+          },
+    panels: figure.panels.map(({ label, lanes, gap }) => ({
+      label,
+      lanes: lanes.map(({ name, spans }) => ({
+        name,
+        // On a phone the name stands above the lane, where the line passes.
+        nameMeetsLine: line !== undefined && px(line) < widthOf(name) + 8,
+        spans: layoutSpans(spans)
+      })),
+      gap: gap && {
+        from: place(gap.from),
+        to: place(gap.to),
+        text: formatLength(unit, gap.from, gap.to)
+      }
+    }))
+  }
+}
+
+export const describeTimeline = ({
+  unit,
+  moment,
+  panels
+}: TimelineFigure): string => {
+  const show = (at: Instant) => formatInstant(unit, at)
+  return sentence([
+    ...panels.flatMap(({ label, lanes, gap }) => [
+      label,
+      ...lanes.map(
+        ({ name, spans }) =>
+          `${name}: ${spans
+            .map(
+              ({ from, to, text, mark }) =>
+                `${text}${marked(mark)} from ${show(from)} to ${show(to)}`
+            )
+            .join(", ")}`
+      ),
+      ...(gap
+        ? [
+            `Shaded, ${show(gap.from)} to ${show(gap.to)}: ${formatLength(unit, gap.from, gap.to)}`
+          ]
+        : [])
+    ]),
+    ...(moment ? [`The line: ${moment.text} ${show(moment.at)}`] : [])
+  ])
+}
+
+/* ---------- AMOUNTS ---------- */
+
+const GAP = 10
+
+export const layoutAmounts = ({ unit, rows, limit }: AmountsFigure) => {
+  const largest = Math.max(limit?.value ?? 0, ...rows.map(({ value }) => value))
+  const texts = rows.map(({ value }) => formatAmount(value, unit))
+  const longest = Math.max(...texts.map((text) => text.length))
+  const names = namesWidth(
+    rows.flatMap(({ label, note = "" }) => [label, note])
+  )
+  // The scale ends where the longest value still fits beside the longest bar.
+  const phone = PHONE - GAP - longest * ADVANCE.code * 13
+  const page = PAGE - names - GAP - longest * ADVANCE.code * 14
+  const line = limit ? (limit.value / largest) * 100 : undefined
+  const lineText = limit
+    ? `${limit.text} \`${formatAmount(limit.value, unit)}\``
+    : ""
+
+  return {
+    names,
+    /** Characters to keep free at the right for the values. */
+    keep: longest,
+    limit:
+      line === undefined
+        ? undefined
+        : { at: line, text: lineText, side: sideOfLine(line, phone, lineText) },
+    rows: rows.map(({ label, value, note, mark }, index) => {
+      const width = (value / largest) * 100
+      const text = texts[index] ?? ""
+      const needed = GAP + text.length * ADVANCE.code * 14 + 6
+      const crossed = [phone, page].some(
+        (room) =>
+          line !== undefined &&
+          width <= line &&
+          ((line - width) / 100) * room < needed
+      )
+      // A value that would stand on the limit line moves into its bar, or past the line when the bar is short.
+      const place: "end" | "inside" | "past" =
+        !crossed || line === undefined
+          ? "end"
+          : (width / 100) * phone >= needed + GAP
+            ? "inside"
+            : "past"
+      return {
+        label,
+        note,
+        text,
+        width,
+        mark: mark === true,
+        place,
+        textAt: place === "past" ? (line ?? width) : width,
+        nameMeetsLine:
+          line !== undefined &&
+          (line / 100) * phone < widthOf(`${label} ${note ?? ""}`) + 8
+      }
+    })
+  }
+}
+
+export const describeAmounts = ({ unit, rows, limit }: AmountsFigure): string =>
+  sentence([
+    ...rows.map(
+      ({ label, note, value, mark }) =>
+        `${label}${note === undefined ? "" : `, ${note}`}: ${formatAmount(value, unit)}${marked(mark)}${
+          limit === undefined
+            ? ""
+            : value > limit.value
+              ? ", over the line"
+              : value < limit.value
+                ? ", under the line"
+                : ", on the line"
+        }`
+    ),
+    ...(limit
+      ? [`The line: ${limit.text} ${formatAmount(limit.value, unit)}`]
+      : [])
+  ])
+
+/* ---------- LAYERS ---------- */
+
+export const layersNamesWidth = ({ layers }: LayersFigure): number =>
+  namesWidth(layers.map(({ name }) => name))
+
+export const describeLayers = ({ layers }: LayersFigure): string =>
+  sentence([
+    "From top to bottom",
+    ...layers.flatMap(({ name, parts, passes }) => [
+      `${name}: ${parts.map(({ text, mark }) => text + marked(mark)).join(", ")}`,
+      ...(passes === undefined ? [] : [`Passed down: ${passes}`])
+    ])
+  ])

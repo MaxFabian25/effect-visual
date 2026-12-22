@@ -222,9 +222,10 @@ describe("compileVisualDocument end-to-end", () => {
     const file = await Effect.runPromise(
       compileVisualDocument(input, { mode: "standalone" })
     )
-    expect(file.doc).toEqual({ ...inline.doc, mode: "standalone" })
+    expect(inline.doc?.mode).toBe("t3")
+    expect({ ...file.doc }).toEqual({ ...inline.doc, mode: "standalone" })
     for (const result of [inline, file]) {
-      expect(result.doc.context).toEqual(context)
+      expect(result.doc?.context).toEqual(context)
       expect(result.html.match(/data:font\/woff2;base64,d09GMg/g)).toHaveLength(
         2
       )

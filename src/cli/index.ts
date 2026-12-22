@@ -6,11 +6,14 @@ import { compileVisualDocument, compileVisualFile } from "../compiler/build.js"
 import type { CompileOptions } from "../compiler/build.js"
 import { checkHtmlFile, checkStaticHtml } from "../compiler/check.js"
 import { fetchGithubPr, fetchLocalBranch } from "../compiler/prLoader.js"
+import { describeAllowance } from "../core/explanation.js"
+import { explanationStarter, workbenchDocument } from "../core/pullRequest.js"
 import { CheckFailureError, CliUsageError, CompileError } from "../errors.js"
 import type { VisualError } from "../errors.js"
 import { BrakingSchema } from "../models/braking.js"
 import { RenderModeSchema, ThemeStyleSchema } from "../schema/common.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
+import { EXPLANATION_OVERVIEW } from "./explanationOverview.js"
 
 const decodeThemeStyle = Schema.decodeUnknownSync(ThemeStyleSchema, {
   onExcessProperty: "error"
@@ -20,17 +23,25 @@ const decodeRenderMode = Schema.decodeUnknownSync(RenderModeSchema, {
   onExcessProperty: "error"
 })
 
-const HELP_TEXT = `effect-visual — Effect 4 visual comprehension & PR workbench compiler
+const HELP_TEXT = `effect-visual — Effect 4 compiler for visual explanations and pull request pages
 
 Usage:
   effect-visual compile --input <spec.json> --output <out.html> [--style nova|vega|maia] [--mode t3|standalone] [--title "..."] [--check]
-  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main] [--cwd .]) --out-spec <spec.json> [--compile <out.html>] [--style nova|vega|maia] [--mode t3|standalone]
+  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main] [--cwd .]) --out-spec <spec.json>
+  effect-visual pr ... --out-spec <spec.json> --workbench [--compile <out.html>] [--style nova|vega|maia] [--mode t3|standalone]
   effect-visual check <file.html...> [--browser]
   effect-visual schema
   effect-visual --help | -h
+
+Explain a pull request:
+  1. pr writes a starter { "explanation": {...} } with the facts filled in, and prints how long the page may be.
+  2. Write its lead, sections and limits. schema shows an example of each figure.
+  3. compile makes the page. It takes no --style or --title, and it is standalone unless you pass --mode t3.
+  With --workbench, pr writes the interactive page with every changed file and its diff instead.
 `
 
 const SCHEMA_OVERVIEW = {
+  explanation: EXPLANATION_OVERVIEW,
   model: {
     usage:
       "Instead of a document, supply { model: { _tag, ...inputs } }. Set --mode and --style on the command line.",
@@ -264,6 +275,24 @@ const runCompileCmd = (
     return 0
   })
 
+const writeSpec = (
+  specPath: string,
+  spec: unknown
+): Effect.Effect<void, CompileError> =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      await mkdir(path.dirname(path.resolve(specPath)), { recursive: true })
+      await writeFile(specPath, `${JSON.stringify(spec, null, 2)}\n`, {
+        encoding: "utf8",
+        signal
+      })
+    },
+    catch: (error) =>
+      new CompileError({
+        message: `Failed to write ${specPath}: ${error instanceof Error ? error.message : String(error)}`
+      })
+  })
+
 const runPrCmd = (
   args: ReadonlyArray<string>
 ): Effect.Effect<number, VisualError> =>
@@ -277,6 +306,7 @@ const runPrCmd = (
     let compileOut: string | undefined
     let style: ThemeStyle | undefined
     let mode: RenderMode | undefined
+    let workbench = false
 
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i] ?? ""
@@ -288,6 +318,8 @@ const runPrCmd = (
         i += 1
       } else if (arg === "--local") {
         local = true
+      } else if (arg === "--workbench") {
+        workbench = true
       } else if (arg === "--base") {
         base = yield* nextArg(args, i, arg)
         i += 1
@@ -325,32 +357,38 @@ const runPrCmd = (
       })
     }
 
-    const doc = local
+    const needsWorkbench = [
+      ["--compile", compileOut],
+      ["--style", style],
+      ["--mode", mode]
+    ].find(([, value]) => value !== undefined)?.[0]
+    if (!workbench && needsWorkbench !== undefined) {
+      return yield* new CliUsageError({
+        message: `${needsWorkbench} needs --workbench. Without it, pr writes a starter that you complete first and then pass to compile.`
+      })
+    }
+
+    const facts = local
       ? yield* fetchLocalBranch(base, cwd)
-      : yield* fetchGithubPr(prRef ?? "", repo)
+      : yield* fetchGithubPr(prRef ?? "", { repo, comments: workbench })
+
+    if (!workbench) {
+      const starter = explanationStarter(facts)
+      yield* writeSpec(outSpec, starter)
+      yield* Console.log(
+        `Wrote a starter explanation to ${outSpec}\n${describeAllowance(starter.explanation.source.changed.core)}.\nWrite its lead, sections and limits, then run compile.`
+      )
+      return 0
+    }
 
     const enrichedDoc = {
-      ...doc,
+      ...workbenchDocument(facts),
       ...(style !== undefined ? { style } : {}),
       ...(mode !== undefined ? { mode } : {})
     }
 
-    const specPath = outSpec
-    yield* Effect.tryPromise({
-      try: async (signal) => {
-        await mkdir(path.dirname(path.resolve(specPath)), { recursive: true })
-        await writeFile(specPath, `${JSON.stringify(enrichedDoc, null, 2)}\n`, {
-          encoding: "utf8",
-          signal
-        })
-      },
-      catch: (error) =>
-        new CompileError({
-          message: `Failed to write ${specPath}: ${error instanceof Error ? error.message : String(error)}`
-        })
-    })
-
-    yield* Console.log(`Wrote PR spec to ${specPath}`)
+    yield* writeSpec(outSpec, enrichedDoc)
+    yield* Console.log(`Wrote PR spec to ${outSpec}`)
 
     if (compileOut !== undefined) {
       const options: CompileOptions = {
