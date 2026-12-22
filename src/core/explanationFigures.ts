@@ -7,6 +7,7 @@ import {
   plainText,
   textParts
 } from "./explanation.js"
+import { codeWidth, textWidth } from "./textWidth.js"
 
 type FigureOf<Tag extends ExplanationFigure["_tag"]> = Extract<
   ExplanationFigure,
@@ -26,30 +27,12 @@ export type DrawingFigure = FigureOf<"Drawing">
 const PHONE = 328
 const PAGE = 664
 
-/** Geist Mono advances exactly 0.6 em. The values for Geist are cautious averages. */
-const ADVANCE = { code: 0.6, text: 0.52, capital: 0.7 }
-
-const widthOf = (text: string, size: "phone" | "page" = "phone"): number =>
-  textParts(text).reduce((width, part) => {
-    if (part.code)
-      return (
-        width + part.text.length * ADVANCE.code * (size === "phone" ? 13 : 14)
-      )
-    const capitals = part.text.match(/\p{Lu}/gu)?.length ?? 0
-    const others = part.text.length - capitals
-    return (
-      width +
-      (capitals * ADVANCE.capital + others * ADVANCE.text) *
-        (size === "phone" ? 14 : 15)
-    )
-  }, 0)
-
 /** The column of names at the left, wide enough for the longest one up to a limit. */
 const namesWidth = (names: ReadonlyArray<string>): number =>
   Math.round(
     Math.min(
       190,
-      Math.max(112, ...names.map((name) => widthOf(name, "page") + 12))
+      Math.max(112, ...names.map((name) => textWidth(name, "page") + 12))
     )
   )
 
@@ -59,11 +42,10 @@ const GAP = 10
 type Side = "left" | "right"
 
 /** The side of a line on which its label has room. Without room on either, the wider side, where the label wraps. */
-const sideOfLine = (at: number, width: number, label: string): Side => {
-  const needed = widthOf(label) + 12
-  const left = (at / 100) * width
+const sideOfLine = (left: number, right: number, label: string): Side => {
+  const needed = textWidth(label) + 12
   if (left >= needed) return "left"
-  return width - left >= needed || at < 50 ? "right" : "left"
+  return right >= needed || right > left ? "right" : "left"
 }
 
 const sentence = (parts: ReadonlyArray<string>) =>
@@ -101,7 +83,12 @@ export const isSkipped = ({ stop }: StepRow, index: number): boolean =>
 export const stopLine = ({ steps, stop }: StepRow) => {
   if (stop === undefined) return undefined
   const at = (stop.after / steps.length) * 100
-  return { at, side: sideOfLine(at, PHONE, stop.text), text: stop.text }
+  const left = (at / 100) * PHONE
+  return {
+    at,
+    side: sideOfLine(left, PHONE - left, stop.text),
+    text: stop.text
+  }
 }
 
 /** On a phone, steps stand below each other when their words don't fit in columns. */
@@ -112,11 +99,25 @@ export const stepsStack = ({ rows }: StepsFigure): boolean =>
       steps.length > 4 ||
       steps.some(
         ({ text }) =>
-          widthOf(text) > room * 3 ||
-          text.split(/\s+/u).some((word) => widthOf(word) > room)
+          textWidth(text) > room * 3 ||
+          text.split(/\s+/u).some((word) => textWidth(word) > room)
       )
     )
   })
+
+/** Code breaks anywhere. Any other word needs to fit in its column, or it covers the next one. */
+const wordWithoutColumn = ({ rows }: StepsFigure) =>
+  rows
+    .flatMap(({ steps }) => {
+      const room = PAGE / steps.length - 26
+      return steps.flatMap(({ text }) =>
+        textParts(text)
+          .filter(({ code }) => !code)
+          .flatMap((part) => part.text.split(/\s+/u))
+          .filter((word) => textWidth(word, "page") > room)
+      )
+    })
+    .at(0)
 
 export const describeSteps = ({ rows }: StepsFigure): string =>
   sentence(
@@ -189,22 +190,30 @@ export interface PlacedLine extends PlacedText {
   readonly side: Side
 }
 
-/** Keeps the last text, and before it each one that has room on a phone. The mark of a tick stays without its text. */
+/** Keeps the last text, then the first, then each one between them that has room on a phone. The mark of a tick stays without its text. */
 const layoutTicks = (
   ticks: ReadonlyArray<PlacedText>
 ): ReadonlyArray<Partial<PlacedText> & Pick<PlacedText, "at">> => {
+  const placed = ticks.map(({ at, text }) => {
+    const width = codeWidth(text)
+    const centre = (at / 100) * PHONE
+    const left = Math.min(Math.max(0, centre - width / 2), PHONE - width)
+    return { at, text, left, right: left + width }
+  })
+  const [first, ...others] = placed
+  const kept = new Set<PlacedText>()
   let free = Number.POSITIVE_INFINITY
-  return [...ticks]
-    .reverse()
-    .map(({ at, text }) => {
-      const width = text.length * ADVANCE.code * 13
-      const centre = (at / 100) * PHONE
-      const left = Math.min(Math.max(0, centre - width / 2), PHONE - width)
-      if (left + width + GAP > free) return { at }
-      free = left
-      return { at, text }
-    })
-    .reverse()
+  for (const tick of others.reverse()) {
+    const last = kept.size === 0
+    const meetsFirst = first !== undefined && first.right + GAP > tick.left
+    if (tick.right + GAP > free || (meetsFirst && !last)) continue
+    kept.add(tick)
+    free = tick.left
+  }
+  if (first && first.right + GAP <= free) kept.add(first)
+  return placed.map((tick) =>
+    kept.has(tick) ? { at: tick.at, text: tick.text } : { at: tick.at }
+  )
 }
 
 export const layoutTimeline = (figure: TimelineFigure) => {
@@ -214,6 +223,7 @@ export const layoutTimeline = (figure: TimelineFigure) => {
   const place = (at: Instant) =>
     ((instantValue(unit, at) - start) / range) * 100
   const share = (px: number) => (px / PHONE) * 100
+  const pixels = (at: number) => (at / 100) * PHONE
   const line = moment ? place(moment.at) : undefined
   // A scale that starts at zero starts with the thing itself. Any other one shows a piece of a longer time.
   const isPiece = unit === "clock" || start !== 0
@@ -233,7 +243,7 @@ export const layoutTimeline = (figure: TimelineFigure) => {
       const to = place(span.to)
       const next = spans[index + 1]
       const nextFrom = next ? place(next.from) : 100
-      const needed = share(widthOf(span.text) + 12)
+      const needed = share(textWidth(span.text) + 12)
       const cut = (low: number, high: number) =>
         line !== undefined && line > low && line < high
 
@@ -250,8 +260,8 @@ export const layoutTimeline = (figure: TimelineFigure) => {
           return { place: "beside", at: from, side: "left" }
         const at = (from + to) / 2
         const width = {
-          phone: Math.ceil(widthOf(span.text)) + 4,
-          page: Math.ceil(widthOf(span.text, "page")) + 4
+          phone: Math.ceil(textWidth(span.text)) + 4,
+          page: Math.ceil(textWidth(span.text, "page")) + 4
         }
         const low = Math.min(Math.max(0, at - needed / 2), 100 - needed)
         const blocked = low < takenBelow
@@ -294,7 +304,7 @@ export const layoutTimeline = (figure: TimelineFigure) => {
         : {
             at: line,
             text: momentText,
-            side: sideOfLine(line, PHONE, momentText)
+            side: sideOfLine(pixels(line), PHONE - pixels(line), momentText)
           },
     panels: figure.panels.map(({ label, lanes, gap }) => ({
       label,
@@ -341,19 +351,19 @@ export const describeTimeline = ({
 
 /* ---------- AMOUNTS ---------- */
 
-/** The longest amount that leaves a bar about half of a phone. */
-const LONGEST_AMOUNT = 22
+/** The widest amount that leaves a bar about half of a phone. */
+const WIDEST_AMOUNT = 172
 
 export const layoutAmounts = ({ unit, rows, limit }: AmountsFigure) => {
   const largest = Math.max(limit?.value ?? 0, ...rows.map(({ value }) => value))
   const texts = rows.map(({ value }) => formatAmount(value, unit))
-  const longest = Math.max(...texts.map((text) => text.length))
+  const longest = texts.reduce((a, b) => (codeWidth(b) > codeWidth(a) ? b : a))
   const names = namesWidth(
     rows.flatMap(({ label, note = "" }) => [label, note])
   )
   // The scale ends where the longest value still fits beside the longest bar.
-  const phone = PHONE - GAP - longest * ADVANCE.code * 13
-  const page = PAGE - names - GAP - longest * ADVANCE.code * 14
+  const phone = PHONE - GAP - codeWidth(longest)
+  const page = PAGE - names - GAP - codeWidth(longest, "page")
   const line = limit ? (limit.value / largest) * 100 : undefined
   const lineText = limit
     ? `${limit.text} \`${formatAmount(limit.value, unit)}\``
@@ -361,16 +371,28 @@ export const layoutAmounts = ({ unit, rows, limit }: AmountsFigure) => {
 
   return {
     names,
-    /** Characters to keep free at the right for the values. */
-    keep: longest,
+    /** What to keep free at the right for the values. */
+    keep: {
+      phone: Math.ceil(codeWidth(longest)) + GAP,
+      page: Math.ceil(codeWidth(longest, "page")) + GAP
+    },
     limit:
       line === undefined
         ? undefined
-        : { at: line, text: lineText, side: sideOfLine(line, phone, lineText) },
+        : {
+            at: line,
+            text: lineText,
+            // Its label stands above the bars, where the room for their values is free too.
+            side: sideOfLine(
+              (line / 100) * phone,
+              PHONE - (line / 100) * phone,
+              lineText
+            )
+          },
     rows: rows.map(({ label, value, note, mark }, index) => {
       const width = (value / largest) * 100
       const text = texts[index] ?? ""
-      const needed = GAP + text.length * ADVANCE.code * 14 + 6
+      const needed = GAP + codeWidth(text, "page") + 6
       const crossed = [phone, page].some(
         (room) =>
           line !== undefined &&
@@ -423,10 +445,16 @@ export const withoutRoom = (figure: ExplanationFigure): string | undefined => {
     const { unit, rows } = figure
     const long = rows
       .map(({ value }) => formatAmount(value, unit))
-      .find((text) => text.length > LONGEST_AMOUNT)
+      .find((text) => codeWidth(text) > WIDEST_AMOUNT)
     return long === undefined
       ? undefined
       : `"${long}" is too long to stand beside a bar. Use a shorter unit, or a larger one.`
+  }
+  if (Predicate.isTagged(figure, "Steps")) {
+    const word = wordWithoutColumn(figure)
+    return word === undefined
+      ? undefined
+      : `"${word}" is too long for a row with this many steps. Use a shorter word or fewer steps.`
   }
   if (!Predicate.isTagged(figure, "Timeline")) return undefined
   const blocked = layoutTimeline(figure)

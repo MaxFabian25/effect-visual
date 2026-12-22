@@ -213,7 +213,7 @@ const renderSteps = <M>(h: Html.H<M>, figure: StepsFigure) =>
 const lineLabel = <M>(h: Html.H<M>, { at, side, text }: PlacedLine) =>
   h.div
     .class("over", side)
-    .style({ "--at": percent(at) })
+    .style({ "--share": String(at / 100) })
     .children(h.span.attrs(LABEL).children(...richText(h, text)))
 
 const line = <M>(h: Html.H<M>, { at }: PlacedLine) =>
@@ -249,6 +249,7 @@ const renderSpan = <M>(h: Html.H<M>, span: TimelineSpan) => {
       "span",
       span.mark && "new",
       span.opens && "opens",
+      span.opens && !span.mark && label.at === span.from && "flush",
       span.runsOn && "runs-on",
       span.meetsNext && "meets-next"
     )
@@ -341,7 +342,11 @@ const renderAmounts = <M>(h: Html.H<M>, figure: AmountsFigure) => {
   const { names, keep, limit, rows } = layoutAmounts(figure)
   return picture(h, describeAmounts(figure))
     .class("plot", "amounts")
-    .style({ "--column": `${String(names)}px`, "--keep-chars": String(keep) })
+    .style({
+      "--column": `${String(names)}px`,
+      "--wide": `${String(keep.page)}px`,
+      "--narrow": `${String(keep.phone)}px`
+    })
     .children(
       limit && lineLabel(h, limit),
       h.div.class("rows").children(

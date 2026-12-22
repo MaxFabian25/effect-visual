@@ -59,7 +59,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 /* Fit */
 .states { display: grid; gap: 20px; }
 .state { display: grid; grid-template-columns: 140px 1fr 104px; column-gap: 16px; align-items: center; }
-.when > span { display: block; }
+.when > span { display: block; overflow-wrap: anywhere; }
 .piece { display: flex; grid-column: 2; }
 .head { color: var(--second); margin-bottom: -10px; }
 .head .piece > * { flex: 1; }
@@ -96,10 +96,10 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 
 /* Timeline and Amounts share a plot: a column of names, a scale, and at most one line across it */
 .plot { --names: var(--column); --keep: 0px; margin-top: 4px; }
-.plot.amounts { --keep: calc(var(--keep-chars) * .6 * var(--value) + 10px); margin-top: 0; }
-.over { display: flex; margin: 0 var(--keep) 4px var(--names); min-height: 20px; text-wrap: balance; }
-.over.left > span { width: calc(var(--at) + 1.5px); min-width: 0; text-align: right; }
-.over.right > span { margin-left: max(0px, var(--at) - 1.5px); }
+.plot.amounts { --keep: var(--wide); margin-top: 0; }
+.over { --line-at: calc((100% - var(--keep)) * var(--share)); display: flex; margin: 0 0 4px var(--names); min-height: 20px; text-wrap: balance; }
+.over.left > span { width: calc(var(--line-at) + 1.5px); min-width: 0; text-align: right; }
+.over.right > span { margin-left: max(0px, var(--line-at) - 1.5px); }
 .rows { position: relative; display: grid; row-gap: 10px; }
 .amounts .over + .rows { padding-top: 10px; }
 .row { display: grid; grid-template-columns: var(--names) 1fr; align-items: center; }
@@ -114,14 +114,16 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .length { position: relative; height: 20px; margin: 6px 0 0 var(--names); }
 .zone { position: absolute; top: 0; bottom: 0; left: var(--from); right: calc(100% - var(--to)); background: var(--zone); }
 .row:has(+ .row) .zone { bottom: -10px; }
+.row:has(> .under) .zone { bottom: -22px; }
+.row:has(> .under):has(+ .row) .zone { bottom: -32px; }
 .span { position: absolute; top: 0; bottom: 0; left: var(--from); right: calc(100% - var(--to)); display: flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--second); white-space: nowrap; }
 .span.new { color: var(--fg); border-color: var(--blue); background: var(--fill); }
 .span.opens { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .span .text { padding-left: calc(var(--label) + 10px); }
-.span.opens:not(.new) .text { padding-left: var(--label); }
+.span.flush .text { padding-left: 0; }
 .span.runs-on, .span.meets-next { border-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .under { position: relative; grid-column: 2; height: 22px; }
-.under > * { position: absolute; top: 2px; --w: var(--wide); left: clamp(0px, var(--at) - var(--w) / 2, 100% - var(--w)); width: var(--w); text-align: center; white-space: nowrap; }
+.under > * { position: absolute; top: 2px; --w: var(--wide); left: clamp(0px, var(--at) - var(--w) / 2, 100% - var(--w)); min-width: var(--w); text-align: center; white-space: nowrap; }
 .beside { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; white-space: nowrap; }
 .beside.right { left: calc(var(--at) + 10px); }
 .beside.left { right: calc(100% - var(--at) + 10px); }
@@ -160,7 +162,8 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .of-3 .drawing { display: grid; grid-template-columns: 140px 1fr; column-gap: 16px; align-items: center; }
 .of-3 svg { margin-top: 0; }
 
-@media (max-width: 600px) {
+/* The page layout counts on 664 px, so every narrower screen gets the one for a phone. Paper has room for the page. */
+@media screen and (max-width: 727px) {
   :root { --value: 13px; }
   body[data-mode="standalone"] { padding: 32px 16px 48px; }
   figure { font-size: 14px; }
@@ -174,6 +177,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
   .under > * { --w: var(--narrow); }
   .step { padding: 6px 8px; line-height: 18px; }
   .plot { --names: 0px; }
+  .plot.amounts { --keep: var(--narrow); }
   .row { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .name { display: flex; flex-wrap: wrap; column-gap: 8px; }
   .name > span { padding: 0; }
@@ -181,6 +185,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
   .lane { height: 34px; }
   .amounts .rows::before { content: none; }
   .row:has(+ .row) .zone { bottom: 0; }
+  .row:has(> .under) .zone, .row:has(> .under):has(+ .row) .zone { bottom: -24px; }
   .layer { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
   .passes { margin-left: 14px; }
   .views.side, .of-2 { grid-template-columns: minmax(0, 1fr); }

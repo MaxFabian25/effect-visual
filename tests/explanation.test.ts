@@ -328,6 +328,64 @@ describe("figures", () => {
     expect(all(".ticks i")).toHaveLength(6)
   })
 
+  test("the first and the last tick stay when the ones between them don't fit", async () => {
+    const { texts } = await draw({
+      ...morning,
+      to: "09:50",
+      ticks: ["09:00", "09:10", "09:20", "09:30", "09:40", "09:50"],
+      moment: { at: "09:25", text: "error" },
+      panels: [
+        {
+          label: "Now",
+          lanes: [
+            {
+              name: "Stock",
+              spans: [{ from: "09:00", to: "09:50", text: "runs" }]
+            }
+          ]
+        }
+      ]
+    })
+    expect(texts(".ticks code")).toEqual(["09:00", "09:20", "09:30", "09:50"])
+  })
+
+  test("a span from before the scale starts its label at the edge, or after the line", async () => {
+    const flush = async (at: string) => {
+      const { all } = await draw({
+        ...morning,
+        ticks: [],
+        moment: { at, text: "error" },
+        panels: [
+          {
+            label: "Now",
+            lanes: [
+              {
+                name: "Stock",
+                spans: [{ from: "09:00", to: "13:00", text: "keeps running" }]
+              }
+            ]
+          }
+        ]
+      })
+      return all(".span.flush").length
+    }
+    expect(await flush("12:00")).toBe(1)
+    expect(await flush("09:30")).toBe(0)
+  })
+
+  test("the label of a limit uses the room above the values", async () => {
+    const { all } = await draw({
+      ...amounts,
+      unit: "requests/sec",
+      rows: [
+        { label: "Before", value: 3000 },
+        { label: "After", value: 10_000 }
+      ],
+      limit: { value: 5000, text: "budget" }
+    })
+    expect(all(".over.right")).toHaveLength(1)
+  })
+
   test("a label without room in or beside its span stands below it", async () => {
     const spans = [
       { from: 0, to: 900, text: "main work" },
@@ -643,6 +701,24 @@ describe("words without room", () => {
       "an amount that leaves no room for its bar",
       { ...amounts, unit: "milliseconds per request" },
       "is too long to stand beside a bar"
+    ],
+    [
+      "a word that is wider than its step",
+      StepsFigureSchema.make({
+        rows: [
+          {
+            label: "Now",
+            steps: [
+              "Open",
+              "Ask www.example.com",
+              "Read `compileVisualFile`",
+              "Save",
+              "Close"
+            ].map((text) => ({ text }))
+          }
+        ]
+      }),
+      '"www.example.com" is too long for a row with this many steps.'
     ]
   ])("%s", async (_, figure, message) => {
     const error = await failure(page(figure))

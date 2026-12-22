@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Semaphore } from "effect"
+import { Effect, Schema, Semaphore } from "effect"
 import { compileVisualDocument } from "../src/compiler/build.js"
 import { checkHtmlFile } from "../src/compiler/check.js"
 import {
@@ -14,6 +14,7 @@ import {
   TimelineFigureSchema,
   ViewsFigureSchema
 } from "../src/schema/explanation.js"
+import { textWidth } from "../src/core/textWidth.js"
 import type { ExplanationFigure } from "../src/schema/explanation.js"
 
 const example = async (name: string): Promise<unknown> =>
@@ -32,7 +33,8 @@ const explain = (...figures: ReadonlyArray<ExplanationFigure>) => ({
     sections: figures.map((figure) => ({
       heading: "Labels",
       text: "One figure.",
-      figure
+      figure,
+      caption: "Blue is `v2`, and the line is at `400 ms`."
     })),
     limits: [{ claim: "None.", text: "This page tests its figures." }]
   }
@@ -45,13 +47,13 @@ const state = (left: string, version: string) => ({
 })
 const amounts = (
   unit: string,
-  limit: number,
+  [limit, text]: readonly [number, string],
   ...rows: ReadonlyArray<readonly [string, number]>
 ) =>
   AmountsFigureSchema.make({
     unit,
     rows: rows.map(([label, value]) => ({ label, value })),
-    limit: { value: limit, text: "maximum allowed" }
+    limit: { value: limit, text }
   })
 const timeline = (
   unit: string,
@@ -97,14 +99,25 @@ const PAGES: Record<string, () => unknown> = {
           )
         ]
       }),
-      amounts("requests", 100, ["Baseline", 10], ["Empty", 0], ["Peak", 200]),
+      amounts(
+        "requests",
+        [100, "maximum allowed"],
+        ["Baseline", 10],
+        ["Empty", 0],
+        ["Peak", 200]
+      ),
       amounts(
         "bytes",
-        500_000,
+        [500_000, "maximum allowed"],
         ["Baseline bundle on its own without plugins", 100_000],
         ["Compiled with a shared directory layout", 250_000]
       ),
-      amounts("bytes", 50_000, ["Empty", 0], ["Huge", 1_000_000]),
+      amounts(
+        "bytes",
+        [50_000, "maximum allowed"],
+        ["Empty", 0],
+        ["Huge", 1_000_000]
+      ),
       LayersFigureSchema.make({
         layers: [
           {
@@ -112,6 +125,59 @@ const PAGES: Record<string, () => unknown> = {
             parts: [{ text: "Login form" }, { text: "Tokens", mark: true }]
           },
           { name: "Database", parts: [{ text: "Tables" }] }
+        ]
+      })
+    ),
+  "wide letters and labels at a line": () =>
+    explain(
+      TimelineFigureSchema.make({
+        unit: "clock",
+        from: "09:00",
+        to: "11:00",
+        ticks: ["09:00", "10:00", "11:00"],
+        moment: { at: "09:15", text: "error arrives" },
+        panels: [
+          {
+            label: "Now",
+            lanes: [
+              {
+                name: "Worker",
+                spans: [{ from: "09:00", to: "11:00", text: "keeps running" }]
+              }
+            ]
+          }
+        ]
+      }),
+      timeline(
+        "ms",
+        [0, 500, 1000],
+        360,
+        [0, 330, "minimum width"],
+        [330, 900, "main work"],
+        [940, 1000, "www.maximum.com"]
+      ),
+      amounts(
+        "requests/sec",
+        [5000, "budget"],
+        ["Before", 3000],
+        ["After", 10_000]
+      ),
+      amounts(
+        "requests",
+        [500_000_000, "recommendation"],
+        ["Small row", 10],
+        ["Medium row", 500_000_000],
+        ["Large row", 1_000_000_000]
+      ),
+      FitFigureSchema.make({
+        left: "Client",
+        right: "Server",
+        newest: "v1.0.0",
+        states: [
+          {
+            ...state("Orders", "v1.0.0"),
+            note: "Calls `compileVisualFile`"
+          }
         ]
       })
     ),
@@ -148,6 +214,8 @@ const PAGES: Record<string, () => unknown> = {
 
 /** The tests run side by side, with this many browsers at a time. */
 const browsers = Semaphore.makeUnsafe(3)
+/** The time of a test includes its wait for a browser. */
+const TIMEOUT = 240_000
 
 /** Compiles a page, plants a fault in it and gives what the browser check says. */
 const audit = async (
@@ -183,7 +251,62 @@ describe.skipIf(Bun.which("agent-browser") === null)(
       async (name) => {
         expect(await audit(name)).toEqual([])
       },
-      60_000
+      TIMEOUT
+    )
+
+    test.concurrent(
+      "the layout knows the width of every letter in the font of the page",
+      async () => {
+        const letters = [
+          ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)),
+          ...Array.from("–—‘’“”„•…™−×÷·€£§°æÆœŒøØßıþÞðÐéÅñ"),
+          "`W`",
+          "`é`"
+        ]
+        const dir = await mkdtemp(join(tmpdir(), "ev-letters-"))
+        const run = async (...args: ReadonlyArray<string>) =>
+          Bun.$`agent-browser --session ${`ev-letters-${String(process.pid)}`} ${args}`.text()
+        try {
+          const file = join(dir, "page.html")
+          const { html } = await Effect.runPromise(
+            compileVisualDocument(await example("small"))
+          )
+          const samples = letters
+            .map((letter) => {
+              const code = letter.length > 1
+              const text = Bun.escapeHTML(code ? letter.slice(1, -1) : letter)
+              return `<i style="position: absolute; font: ${code ? 14 : 15}00px ${code ? "Geist Mono" : "Geist"}">${text}</i>`
+            })
+            .join("")
+          await writeFile(
+            file,
+            html.replace("</main>", `<div id="letters">${samples}</div></main>`)
+          )
+          await run("open", `file://${file}`)
+          const measured = Schema.decodeSync(
+            Schema.fromJsonString(Schema.Array(Schema.Finite)),
+            { onExcessProperty: "error" }
+          )(
+            await run(
+              "eval",
+              "document.fonts.ready.then(() => Array.from(document.querySelectorAll('#letters i'), (el) => el.getBoundingClientRect().width))"
+            )
+          )
+          expect(measured).toHaveLength(letters.length)
+          // The samples are 100 times as large as the text of a figure.
+          expect(
+            letters.filter(
+              (letter, i) =>
+                Math.abs((measured[i] ?? 0) / 100 - textWidth(letter, "page")) >
+                0.05
+            )
+          ).toEqual([])
+        } finally {
+          await run("close")
+          await rm(dir, { recursive: true, force: true })
+        }
+      },
+      TIMEOUT
     )
 
     test.concurrent.each([
@@ -210,7 +333,7 @@ describe.skipIf(Bun.which("agent-browser") === null)(
         expect(plain).toEqual([])
         expect(stronger.join("\n")).toContain("Order confirmation")
       },
-      60_000
+      TIMEOUT
     )
 
     test.concurrent.each([
@@ -227,6 +350,13 @@ describe.skipIf(Bun.which("agent-browser") === null)(
         "</main>",
         "<style>[data-ev-over] { background: none }</style></main>",
         'a line crosses the label "0 bytes"'
+      ],
+      [
+        "a label that stands away from its line",
+        PAIRS,
+        "</main>",
+        "<style>.over { padding-right: 40px }</style></main>",
+        "stands away from its line"
       ],
       [
         "a drawn edge that isn't where its value belongs",
@@ -252,7 +382,7 @@ describe.skipIf(Bun.which("agent-browser") === null)(
         })
         expect(issues.join("\n")).toContain(message)
       },
-      60_000
+      TIMEOUT
     )
 
     test.concurrent.each([
@@ -303,7 +433,7 @@ describe.skipIf(Bun.which("agent-browser") === null)(
           issues.join("\n")
         ).toHaveLength(VIEWS)
       },
-      60_000
+      TIMEOUT
     )
 
     test.concurrent(
@@ -368,7 +498,7 @@ describe.skipIf(Bun.which("agent-browser") === null)(
           await rm(dir, { recursive: true, force: true })
         }
       },
-      60_000
+      TIMEOUT
     )
 
     test.concurrent(
@@ -381,7 +511,7 @@ describe.skipIf(Bun.which("agent-browser") === null)(
           issues.filter((issue) => issue.includes("the page has no figure"))
         ).toHaveLength(VIEWS)
       },
-      60_000
+      TIMEOUT
     )
   }
 )

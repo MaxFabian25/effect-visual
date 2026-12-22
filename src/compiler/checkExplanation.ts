@@ -60,6 +60,17 @@ export const checkExplanation = (page: Element): ReadonlyArray<string> => {
           report(`a line crosses the label "${text}"`)
     }
 
+    // The label of a line starts or ends at that line, so that nobody reads it at another value.
+    for (const over of figure.querySelectorAll(".over")) {
+      const edge = over.classList.contains("left") ? "right" : "left"
+      const label = over.firstElementChild?.getBoundingClientRect()
+      const line = over.parentElement
+        ?.querySelector("[data-ev-rule]")
+        ?.getBoundingClientRect()
+      if (!label || !line || Math.abs(label[edge] - line[edge]) > 2)
+        report(`the label "${over.textContent}" stands away from its line`)
+    }
+
     for (const path of figure.querySelectorAll("path[data-ev-measure]")) {
       const screen = path.closest("svg")?.getScreenCTM()
       if (!screen) continue

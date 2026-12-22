@@ -37,7 +37,9 @@ export const ExplanationPage = ExplanationPageDef.make({
                 .children(
                   renderExplanationFigure(h, figure),
                   caption !== undefined &&
-                    h.figcaption.children(...richText(h, caption))
+                    h.figcaption
+                      .attr("data-ev-label", "")
+                      .children(...richText(h, caption))
                 )
           )
         ),
