@@ -72,3 +72,51 @@ test("a pull request page is the same when another project installs effect-visua
     fs.rmSync(project, { recursive: true, force: true })
   }
 })
+
+test("a compile names the file that a changed dependency no longer has", () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "ev-missing-"))
+  try {
+    const modules = path.join(project, "node_modules")
+    const installed = path.join(modules, "effect-visual")
+    fs.mkdirSync(installed, { recursive: true })
+    for (const name of ["src", "package.json"]) {
+      fs.cpSync(path.join(ROOT, name), path.join(installed, name), {
+        recursive: true
+      })
+    }
+    for (const name of fs.readdirSync(path.join(ROOT, "node_modules"))) {
+      if (name === "effect-ui-extra") continue
+      fs.symlinkSync(
+        path.join(ROOT, "node_modules", name),
+        path.join(modules, name)
+      )
+    }
+    const extra = path.join(modules, "effect-ui-extra")
+    fs.cpSync(path.join(ROOT, "node_modules/effect-ui-extra"), extra, {
+      recursive: true,
+      dereference: true
+    })
+    const [fuzzy] = [...new Bun.Glob("**/widgets/fuzzy.ts").scanSync(extra)]
+    if (fuzzy === undefined) throw new Error("effect-ui-extra moved fuzzy.ts")
+    fs.rmSync(path.join(extra, fuzzy))
+    const input = path.join(project, "spec.json")
+    fs.writeFileSync(input, JSON.stringify(WORKBENCH))
+
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(installed, "src/cli/index.ts"),
+        "compile",
+        "--input",
+        input,
+        "--output",
+        path.join(project, "page.html")
+      ],
+      { cwd: project, stderr: "pipe" }
+    )
+    expect(child.exitCode).toBe(1)
+    expect(child.stderr.toString()).toContain("fuzzy.ts")
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true })
+  }
+})

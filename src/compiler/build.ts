@@ -51,6 +51,14 @@ export const escapeHtml = (text: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
 
+/** Bun says only "Bundle failed" and lists what went wrong, such as a missing file, in `errors`. */
+const bundleFailure = (error: unknown): string =>
+  error instanceof AggregateError
+    ? [error.message, ...error.errors.map(String)].join("\n")
+    : error instanceof Error
+      ? error.message
+      : String(error)
+
 const bundles = new Map<string, string>()
 
 const bundleClientEntry = (
@@ -129,10 +137,7 @@ const bundleClientEntry = (
         bundles.set(key, safeJs)
         return safeJs
       },
-      catch: (error) =>
-        new CompileError({
-          message: error instanceof Error ? error.message : String(error)
-        })
+      catch: (error) => new CompileError({ message: bundleFailure(error) })
     })
   )
 }
