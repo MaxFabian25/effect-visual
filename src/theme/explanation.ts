@@ -41,7 +41,7 @@ section { margin-top: 48px; }
 /* A path or a name in code can be wider than its label, and then it breaks. */
 figure { margin-top: 24px; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
 /* Text that still doesn't fit sticks out of its box, so that the browser check reports it. */
-.step > span, .span .text, .name > span, .layer > span { min-width: 0; }
+.step > span, .span .text { min-width: 0; }
 figcaption { margin-top: 24px; max-width: 620px; color: var(--second); font-size: 15px; line-height: 22px; text-wrap: pretty; }
 code { font-family: var(--mono); font-size: .92em; font-variant-numeric: tabular-nums; }
 figure code, .when .code { font: var(--value)/20px var(--mono); }

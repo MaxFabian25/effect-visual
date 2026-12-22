@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Schema, Semaphore } from "effect"
 import { compileVisualDocument } from "../src/compiler/build.js"
-import { checkHtmlFile } from "../src/compiler/check.js"
+import { checkBrowserHtml, checkHtmlFile } from "../src/compiler/check.js"
 import {
   AmountsFigureSchema,
   BranchSourceSchema,
@@ -254,6 +254,14 @@ const PAGES: Record<string, () => unknown> = {
       }),
       timeline("ms", [0, 500, 1000], 498.2, [200, 900, "`worker_loop`"])
     ),
+  "a line right behind a path": () =>
+    explain(
+      timeline("ms", [0, 500, 1000], 882, [
+        0,
+        1000,
+        "`packages/server/src/http/auth_mw.ts`"
+      ])
+    ),
   "times, steps and views": () =>
     explain(
       timeline("ms", [0, 250, 750, 1000], 400, [200, 900, "keeps running"]),
@@ -269,7 +277,8 @@ const PAGES: Record<string, () => unknown> = {
       StepsFigureSchema.make({
         rows: [
           ["WARNING", "TIMEOUT", "NETWORK", "SUMMARY"],
-          ["One", "Check `compileVisualFile`", "Three", "Four", "Five"]
+          ["One", "Check `compileVisualFile`", "Three", "Four", "Five"],
+          ["SUCCESS", "Two", "Three", "Four"]
         ].map((steps) => ({
           label: "Now",
           steps: steps.map((text) => ({ text }))
@@ -277,10 +286,12 @@ const PAGES: Record<string, () => unknown> = {
       }),
       ViewsFigureSchema.make({
         arrange: "beside",
-        views: ["AuthenticationGatewayOutput", "Two", "Three"].map((label) => ({
-          label,
-          lines: [{ text: "ready", mark: true }]
-        }))
+        views: ["`AuthenticationGatewayOutput`", "Two", "Three"].map(
+          (label) => ({
+            label,
+            lines: [{ text: "ready", mark: true }]
+          })
+        )
       })
     )
 }
@@ -293,7 +304,9 @@ const TIMEOUT = 240_000
 /** Compiles a page, plants a fault in it and gives what the browser check says. */
 const audit = async (
   name: string,
-  plant: (html: string) => string = (html) => html
+  plant: (html: string) => string = (html) => html,
+  check: (file: string) => ReturnType<typeof checkHtmlFile> = (file) =>
+    checkHtmlFile(file, { browser: true })
 ) => {
   const dir = await mkdtemp(join(tmpdir(), "ev-explanation-"))
   try {
@@ -303,9 +316,7 @@ const audit = async (
     )
     const planted = plant(html)
     await writeFile(file, planted)
-    return await Effect.runPromise(
-      browsers.withPermit(checkHtmlFile(file, { browser: true }))
-    )
+    return await Effect.runPromise(browsers.withPermit(check(file)))
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -323,6 +334,18 @@ describe.skipIf(Bun.which("agent-browser") === null)(
       "%s: every label can be read",
       async (name) => {
         expect(await audit(name)).toEqual([])
+      },
+      TIMEOUT
+    )
+
+    test.concurrent(
+      "a screen that is narrower than the page layout gets the one for a phone",
+      async () => {
+        const check = (file: string) =>
+          checkBrowserHtml(file, { viewports: [601, 727] })
+        expect(
+          await audit("a line right behind a path", undefined, check)
+        ).toEqual([])
       },
       TIMEOUT
     )
@@ -437,6 +460,13 @@ describe.skipIf(Bun.which("agent-browser") === null)(
         /data-ev-right="[\d.]+"/u,
         'data-ev-right="12"',
         "belongs at 12.0"
+      ],
+      [
+        "an ordinary word that is cut in two",
+        "small",
+        "</main>",
+        "<style>.step { max-width: 40px }</style></main>",
+        'the word "library" is cut in two'
       ],
       [
         "two labels of a drawing that overlap",

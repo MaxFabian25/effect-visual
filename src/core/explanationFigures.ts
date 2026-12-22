@@ -100,7 +100,8 @@ export const stopLine = ({ steps, stop }: StepRow) => {
 /** On a phone, steps stand below each other when their words don't fit in columns. */
 export const stepsStack = ({ rows }: StepsFigure): boolean =>
   rows.some(({ steps }) => {
-    const room = PHONE / steps.length - 17
+    // The first step has a border at both sides, next to 16 px of padding.
+    const room = PHONE / steps.length - 18
     return (
       steps.length > 4 ||
       steps.some(
