@@ -167,6 +167,21 @@ describe("CLI basic commands", () => {
     expect(await Effect.runPromise(runCli(["schema"]))).toBe(0)
     expect(await Effect.runPromise(runCli(["--help"]))).toBe(0)
   })
+
+  test("schema prints one part, and names the parts for an unknown one", async () => {
+    const cli = path.resolve(import.meta.dirname, "../src/cli/index.ts")
+    const schema = (part: string) =>
+      Bun.spawnSync([process.execPath, cli, "schema", part])
+    const { stdout } = schema("explanation")
+    expect(stdout.toString()).toMatch(
+      /^\{\n {2}"usage": "A page that explains/u
+    )
+    const unknown = schema("figure")
+    expect(unknown.exitCode).toBe(1)
+    expect(unknown.stderr.toString()).toContain(
+      "explanation, model, document, blocks"
+    )
+  })
 })
 
 describe("compileVisualDocument end-to-end", () => {

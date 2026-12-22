@@ -23,7 +23,7 @@ export const EXPLANATION_OVERVIEW = {
     "One to three { claim, text }: what the change doesn't do, or where it can still go wrong.",
   evidence:
     "Optional. What has been observed so far, and what is only expected. It stands in the footer.",
-  length: `By changed.core. ${describeAllowances()} The words in figures count, and limits don't count as a section.`,
+  length: `By changed.core. ${describeAllowances()} Every word on the page counts, also in figures, limits and the footer. Limits don't count as a section.`,
   writing:
     "Put `backticks` around code names and measured values to set them in Geist Mono. Set mark: true on the one thing to look at. It is drawn in blue and means the same in every figure.",
   figures: {

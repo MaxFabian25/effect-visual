@@ -2,7 +2,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import * as path from "node:path"
 import { Effect, Predicate, Schema } from "effect"
 import { HtmlServer } from "effect/ui/html"
-import { countWords, overAllowance, plainText } from "../core/explanation.js"
+import {
+  countWords,
+  describeLength,
+  overAllowance,
+  plainText
+} from "../core/explanation.js"
 import { CompileError, SpecDecodeError } from "../errors.js"
 import { illustrate, ModelInputSchema } from "../models/index.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
@@ -34,6 +39,8 @@ export interface CompileResult {
   readonly warnings: ReadonlyArray<string>
   /** The document with its defaults filled in. An explanation has none. */
   readonly doc?: VisualDocument
+  /** How much of its allowance an explanation uses. */
+  readonly length?: string
 }
 
 export const safeJsonForScript = (obj: unknown): string =>
@@ -176,10 +183,12 @@ const compileExplanation = Effect.fnUntraced(function* (
       message: `The explanation could not be drawn: ${page.failures.map(String).join("; ")}`
     })
 
-  const tooLong = overAllowance(explanation.source.changed.core, {
+  const linesOfCode = explanation.source.changed.core
+  const used = {
     sections: explanation.sections.length,
     words: countWords(page.html)
-  })
+  }
+  const tooLong = overAllowance(linesOfCode, used)
   if (tooLong !== undefined)
     return yield* new CompileError({ message: tooLong })
 
@@ -202,6 +211,7 @@ const compileExplanation = Effect.fnUntraced(function* (
     html,
     bytes,
     bundleBytes: 0,
+    length: describeLength(linesOfCode, used),
     warnings: t3SizeWarnings(
       mode,
       bytes,

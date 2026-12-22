@@ -36,7 +36,7 @@ Choose each figure by the question that the reader has. The page works out the p
 | `Views`    | What does a person see, on a screen or in a terminal?  |
 | `Drawing`  | What does the thing itself look like?                  |
 
-`effect-visual schema` prints the fields and an example of each figure. Two pull requests of this repository are explained as examples, [a small one](examples/explanation-small.json) and [a large one](examples/explanation-large.json).
+`effect-visual schema explanation` prints the fields and an example of each figure. Two pull requests of this repository are explained as examples, [a small one](examples/explanation-small.json) and [a large one](examples/explanation-large.json).
 
 The workbench shows every changed file with its diff, its imports and the review comments. Ask for it with `--workbench`:
 
@@ -192,8 +192,11 @@ effect-visual pr --pr 123 --repo owner/repo --workbench --out-spec pr.json --com
 # Audit compiled HTML files (static checks + optional headless browser checks)
 effect-visual check out.html [--browser]
 
-# Print the fields of an explanation, the models, the document schema and the block kinds
-effect-visual schema
+# Run the browser check on one page, and save it at 390 and 728 px, in light and dark, and as a PDF
+effect-visual check out.html --shots pictures
+
+# Print the fields of an explanation, the models, the document schema and the block kinds, or one of these
+effect-visual schema [explanation|model|document|blocks]
 ```
 
 ## Supported `VisualBlock` `_tag` kinds

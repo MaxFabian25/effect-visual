@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { join, parse, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { Effect, Option, Schema } from "effect"
 import { auditAccessibleNames, auditMarkup } from "effect-ui-extra/a11y"
@@ -945,11 +945,29 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   return start;
 })()`
 
+/** Opens the page at both widths in both colour schemes. With `shots`, it saves each view and a PDF in that existing folder. */
 export const checkBrowserHtml = (
-  htmlPath: string
+  htmlPath: string,
+  shots?: string
 ): Effect.Effect<ReadonlyArray<string>, never> => {
   const sessionId = `ev-check-${crypto.randomUUID().slice(0, 8)}`
   const fileUrl = pathToFileURL(resolve(htmlPath)).href
+  const save = Effect.fnUntraced(function* (
+    folder: string,
+    name: string,
+    ...command: ReadonlyArray<string>
+  ) {
+    const file = join(resolve(folder), `${parse(htmlPath).name}-${name}`)
+    const saved = yield* runAgentBrowser([
+      "--session",
+      sessionId,
+      ...command,
+      file
+    ])
+    return saved.exitCode === 0
+      ? []
+      : [`Failed to save ${file}: ${saved.stderr || saved.stdout}`]
+  })
 
   const runCheck = Effect.gen(function* () {
     const issues: Array<string> = []
@@ -1030,6 +1048,26 @@ export const checkBrowserHtml = (
             `Browser check [${scheme}@${String(viewportWidth)}px]: load failed: ${ready.stderr || ready.stdout}`
           )
           continue
+        }
+
+        // The audit presses controls, so the picture comes first.
+        if (shots !== undefined) {
+          yield* runAgentBrowser([
+            "--session",
+            sessionId,
+            "eval",
+            "document.fonts.ready.then(() => true)"
+          ])
+          issues.push(
+            ...(yield* save(
+              shots,
+              `${String(viewportWidth)}-${scheme}.png`,
+              "screenshot",
+              "--full"
+            ))
+          )
+          if (scheme === "light" && viewportWidth === 728)
+            issues.push(...(yield* save(shots, "print.pdf", "pdf")))
         }
 
         const evalRes = yield* runAgentBrowser([
@@ -1158,7 +1196,7 @@ const checkModelPage = Effect.fnUntraced(
 
 export const checkHtmlFile = (
   htmlPath: string,
-  options?: { readonly browser?: boolean }
+  options?: { readonly browser?: boolean; readonly shots?: string }
 ): Effect.Effect<ReadonlyArray<string>, never> =>
   Effect.gen(function* () {
     const readResult = yield* Effect.tryPromise({
@@ -1177,10 +1215,10 @@ export const checkHtmlFile = (
     const staticIssues = saved
       ? [...issues, ...(yield* checkModelPage(readResult.text, saved))]
       : issues
-    if (options?.browser !== true) {
+    if (options?.browser !== true && options?.shots === undefined) {
       return staticIssues
     }
 
-    const browserIssues = yield* checkBrowserHtml(htmlPath)
+    const browserIssues = yield* checkBrowserHtml(htmlPath, options.shots)
     return [...staticIssues, ...browserIssues]
   })

@@ -28,6 +28,15 @@ export const pageAllowance = (linesOfCode: number): Allowance => {
 const counted = (count: number, noun: string) =>
   `${formatNumber(count)} ${noun}${count === 1 ? "" : "s"}`
 
+/** Says how much of its allowance a page uses. */
+export const describeLength = (
+  linesOfCode: number,
+  used: Allowance
+): string => {
+  const { sections, words } = pageAllowance(linesOfCode)
+  return `${formatNumber(used.sections)} of ${counted(sections, "section")} and ${formatNumber(used.words)} of ${counted(words, "word")}`
+}
+
 export const describeAllowance = (linesOfCode: number): string => {
   const { sections, words } = pageAllowance(linesOfCode)
   return `${counted(linesOfCode, "line")} of code changed, so the page may have up to ${counted(sections, "section")} and ${counted(words, "word")}`
