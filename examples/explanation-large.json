@@ -1,0 +1,292 @@
+{
+  "explanation": {
+    "title": "One set of facts behind each comparison",
+    "lead": "A drawing could put a car at 30 m while the equation beside it said 40 m, and the page still passed its check. Now the compiler works out the drawing, the labels and the equation from the same facts, and the check builds the page again from them.",
+    "source": {
+      "_tag": "PullRequest",
+      "repo": "MaxFabian25/effect-visual",
+      "number": 12,
+      "url": "https://github.com/MaxFabian25/effect-visual/pull/12",
+      "state": "merged",
+      "date": "2026-12-19",
+      "changed": {
+        "core": 1835,
+        "tests": 1264,
+        "mechanical": 40
+      }
+    },
+    "sections": [
+      {
+        "heading": "A car in the wrong place",
+        "text": "An author used to write each part of a figure by hand. The equation said where a car stops, and separate drawing commands said where to draw it. The check asked whether everything on the page could be seen. It didn’t ask whether the parts agreed with each other, so a wrong drawing passed as easily as a right one.",
+        "figure": {
+          "_tag": "Drawing",
+          "height": 112,
+          "frames": [
+            {
+              "label": "Drawing and equation agree",
+              "drawing": {
+                "alt": "A car stands with its front at the 40 m mark. The equation above says 20 m plus 20 m is 40 m.",
+                "scale": {
+                  "left": 60,
+                  "right": 280,
+                  "min": 0,
+                  "max": 40,
+                  "unit": "m"
+                },
+                "paths": [
+                  {
+                    "d": "M4 80H316"
+                  },
+                  {
+                    "d": "M280 26V80",
+                    "stroke": "muted",
+                    "dash": true
+                  },
+                  {
+                    "d": "M60 80v6M280 80v6"
+                  },
+                  {
+                    "d": "M280 70v-4q0 -4 -9 -5l-11 -8q-4 -3 -12 -3h-10q-5 0 -11 4l-7 4h-6l1 4 -1 9 6 2h55Z",
+                    "stroke": "accent",
+                    "fill": "tint",
+                    "measure": {
+                      "name": "Front of the car",
+                      "unit": "m",
+                      "right": 40
+                    }
+                  },
+                  {
+                    "d": "M222.6 71a5.4 5.4 0 1 1 10.8 0a5.4 5.4 0 1 1 -10.8 0ZM261.6 71a5.4 5.4 0 1 1 10.8 0a5.4 5.4 0 1 1 -10.8 0Z",
+                    "fill": "paper"
+                  }
+                ],
+                "labels": [
+                  {
+                    "x": 60,
+                    "y": 104,
+                    "text": "0 m",
+                    "anchor": "middle"
+                  },
+                  {
+                    "x": 280,
+                    "y": 104,
+                    "text": "40 m",
+                    "anchor": "middle"
+                  },
+                  {
+                    "x": 280,
+                    "y": 18,
+                    "text": "20 m + 20 m = 40 m",
+                    "anchor": "end"
+                  }
+                ]
+              }
+            },
+            {
+              "label": "Passed as well",
+              "drawing": {
+                "alt": "A car stands with its front at 30 m, 10 m before the mark. The equation above still says 20 m plus 20 m is 40 m.",
+                "scale": {
+                  "left": 60,
+                  "right": 280,
+                  "min": 0,
+                  "max": 40,
+                  "unit": "m"
+                },
+                "paths": [
+                  {
+                    "d": "M4 80H316"
+                  },
+                  {
+                    "d": "M280 26V80",
+                    "stroke": "muted",
+                    "dash": true
+                  },
+                  {
+                    "d": "M60 80v6M280 80v6M225 80v6"
+                  },
+                  {
+                    "d": "M225 70v-4q0 -4 -9 -5l-11 -8q-4 -3 -12 -3h-10q-5 0 -11 4l-7 4h-6l1 4 -1 9 6 2h55Z",
+                    "stroke": "accent",
+                    "fill": "tint",
+                    "measure": {
+                      "name": "Front of the car",
+                      "unit": "m",
+                      "right": 30
+                    }
+                  },
+                  {
+                    "d": "M167.6 71a5.4 5.4 0 1 1 10.8 0a5.4 5.4 0 1 1 -10.8 0ZM206.6 71a5.4 5.4 0 1 1 10.8 0a5.4 5.4 0 1 1 -10.8 0Z",
+                    "fill": "paper"
+                  }
+                ],
+                "labels": [
+                  {
+                    "x": 60,
+                    "y": 104,
+                    "text": "0 m",
+                    "anchor": "middle"
+                  },
+                  {
+                    "x": 280,
+                    "y": 104,
+                    "text": "40 m",
+                    "anchor": "middle"
+                  },
+                  {
+                    "x": 225,
+                    "y": 104,
+                    "text": "30 m",
+                    "anchor": "middle"
+                  },
+                  {
+                    "x": 280,
+                    "y": 18,
+                    "text": "20 m + 20 m = 40 m",
+                    "anchor": "end"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "caption": "The car reacts for 20 m and brakes for 20 m, so it stops at 40 m. In the second drawing it stands at 30 m. Blue is what the drawing shows, here and in the figures below."
+      },
+      {
+        "heading": "What an author supplies now",
+        "text": "For a comparison like this one, the author gives only the facts. The compiler does the calculation once and makes every part of the page from its result. The parts can’t disagree, because nobody writes them separately.\n\nThere are seven such comparisons. Besides braking, they cover a request that is sent again, savings, a search in a table, gears, a wing and any two values against a limit.",
+        "figure": {
+          "_tag": "Layers",
+          "layers": [
+            {
+              "name": "Facts",
+              "parts": [
+                {
+                  "text": "Starts at 72 and 90 km/h"
+                },
+                {
+                  "text": "Reacts for 1 s"
+                },
+                {
+                  "text": "Brakes at 10 m/s²"
+                }
+              ],
+              "passes": "one calculation of distances and speeds"
+            },
+            {
+              "name": "Page",
+              "parts": [
+                {
+                  "text": "Drawing",
+                  "mark": true
+                },
+                {
+                  "text": "Labels"
+                },
+                {
+                  "text": "Equation"
+                },
+                {
+                  "text": "Caption"
+                },
+                {
+                  "text": "Description"
+                }
+              ],
+              "passes": "the facts, saved inside the page"
+            },
+            {
+              "name": "Check",
+              "parts": [
+                {
+                  "text": "Builds the page again"
+                }
+              ]
+            }
+          ]
+        },
+        "caption": "The description is the text that a screen reader speaks in place of the drawing."
+      },
+      {
+        "heading": "When one fact changes",
+        "text": "The slower car starts at 72 km/h and stops at 40 m. A car that starts at 90 km/h still does 64.9 km/h at that place. If the author changes 90 to 81, that speed falls to 45 km/h, and the drawing, the labels and the equation all follow.",
+        "figure": {
+          "_tag": "Amounts",
+          "unit": "km/h",
+          "rows": [
+            {
+              "label": "Starts at 72 km/h",
+              "value": 0
+            },
+            {
+              "label": "Starts at 81 km/h",
+              "value": 45
+            },
+            {
+              "label": "Starts at 90 km/h",
+              "value": 64.9
+            }
+          ]
+        },
+        "caption": "Speed at the 40 m mark, from the compiler’s own calculation. Every car reacts for 1 s and brakes at 10 m/s²."
+      },
+      {
+        "heading": "The check of a finished page",
+        "text": "An earlier version of the new check compared a list of properties, such as the length of a bar. Eight altered pages were tried against it, and six passed. So the check now builds the whole page again and compares every byte, and all eight fail. After that it measures the drawing in a browser, because the compiler itself could draw something wrong.",
+        "figure": {
+          "_tag": "Steps",
+          "rows": [
+            {
+              "label": "Before",
+              "steps": [
+                {
+                  "text": "Look for hidden text"
+                },
+                {
+                  "text": "Look for overlapping labels"
+                }
+              ]
+            },
+            {
+              "label": "Now",
+              "steps": [
+                {
+                  "text": "Build the page again"
+                },
+                {
+                  "text": "Compare every byte"
+                },
+                {
+                  "text": "Look for hidden text"
+                },
+                {
+                  "text": "Measure the drawing",
+                  "mark": true
+                },
+                {
+                  "text": "Look for overlapping labels"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "limits": [
+      {
+        "claim": "The facts themselves can be wrong.",
+        "text": "The parts of a page then agree with each other and are wrong together. The author still has to compare the facts with a second source."
+      },
+      {
+        "claim": "Only these seven comparisons are built from facts.",
+        "text": "Somebody who draws a figure by hand can add a scale, and then the check measures the parts that they marked. It can’t measure the rest."
+      },
+      {
+        "claim": "The check needs the version that built the page.",
+        "text": "A page from another version fails, and so does a harmless edit. The message says to compile the source again."
+      }
+    ],
+    "evidence": "The numbers of altered pages are from the pull request. The automatic run on GitHub has no browser, so the measuring was tested on a Mac with Chrome."
+  }
+}

@@ -111,7 +111,7 @@ const path = Schema.Struct({
   )
 )
 
-const drawing = Schema.Struct({
+export const FigureDrawingSchema = Schema.Struct({
   alt: text,
   scale: Schema.optionalKey(scale),
   paths: Schema.NonEmptyArray(path),
@@ -152,19 +152,19 @@ const drawing = Schema.Struct({
     return undefined
   })
 )
-export type FigureDrawing = typeof drawing.Type
+export type FigureDrawing = typeof FigureDrawingSchema.Type
 
 const description = { label: text, caption: text }
 const frame = Schema.Union([
   Schema.Struct({
     ...description,
-    drawing,
+    drawing: FigureDrawingSchema,
     equation: Schema.optionalKey(text)
   }),
   Schema.Struct({
     ...description,
     equation: text,
-    drawing: Schema.optionalKey(drawing)
+    drawing: Schema.optionalKey(FigureDrawingSchema)
   })
 ])
 

@@ -49,6 +49,7 @@ test("the input and the generated document embed author text as data", async () 
   const { html, doc } = await Effect.runPromise(
     compileVisualDocument({ model: { ...tanks, question } })
   )
+  if (!doc) throw new Error("Missing document")
   expect(doc.title).toBe(question)
   expect(html).not.toContain(question)
   expect(checkStaticHtml(html)).toEqual([])
@@ -84,7 +85,7 @@ test.skipIf(Bun.which("agent-browser") === null)(
     const gallery = await Effect.runPromise(
       compileVisualDocument({
         title: "Examples",
-        blocks: docs.flatMap(({ doc }) => doc.blocks)
+        blocks: docs.flatMap(({ doc }) => doc?.blocks ?? [])
       })
     )
     const dir = await mkdtemp(join(tmpdir(), "ev-models-"))
@@ -335,6 +336,7 @@ test("recheck the saved output against the original inputs, including the option
       const { html, doc } = await Effect.runPromise(
         compileVisualDocument(spec, { mode })
       )
+      if (!doc) throw new Error("Missing document")
       expect(checkStaticHtml(html)).toEqual([])
       expect(doc.mode).toBe(mode)
       expect(doc.blocks[0]?._tag).toBe("Figure")

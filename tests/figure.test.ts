@@ -112,6 +112,7 @@ test("parallel drawings keep a common scale and treat all explanatory text as te
         { mode }
       )
     )
+    if (!doc) throw new Error("Missing document")
     expect(checkStaticHtml(html)).toEqual([])
     expect(html).not.toContain(literal)
     const mounted = await Effect.runPromise(

@@ -6,11 +6,14 @@ import { compileVisualDocument, compileVisualFile } from "../compiler/build.js"
 import type { CompileOptions } from "../compiler/build.js"
 import { checkHtmlFile, checkStaticHtml } from "../compiler/check.js"
 import { fetchGithubPr, fetchLocalBranch } from "../compiler/prLoader.js"
+import { describeAllowance } from "../core/explanation.js"
+import { explanationStarter, workbenchDocument } from "../core/pullRequest.js"
 import { CheckFailureError, CliUsageError, CompileError } from "../errors.js"
 import type { VisualError } from "../errors.js"
 import { BrakingSchema } from "../models/braking.js"
 import { RenderModeSchema, ThemeStyleSchema } from "../schema/common.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
+import { EXPLANATION_OVERVIEW } from "./explanationOverview.js"
 
 const decodeThemeStyle = Schema.decodeUnknownSync(ThemeStyleSchema, {
   onExcessProperty: "error"
@@ -20,17 +23,27 @@ const decodeRenderMode = Schema.decodeUnknownSync(RenderModeSchema, {
   onExcessProperty: "error"
 })
 
-const HELP_TEXT = `effect-visual — Effect 4 visual comprehension & PR workbench compiler
+const HELP_TEXT = `effect-visual — Effect 4 compiler for visual explanations and pull request pages
 
 Usage:
   effect-visual compile --input <spec.json> --output <out.html> [--style nova|vega|maia] [--mode t3|standalone] [--title "..."] [--check]
-  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main] [--cwd .]) --out-spec <spec.json> [--compile <out.html>] [--style nova|vega|maia] [--mode t3|standalone]
+  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main] [--cwd .]) --out-spec <spec.json>
+  effect-visual pr ... --out-spec <spec.json> --workbench [--compile <out.html>] [--style nova|vega|maia] [--mode t3|standalone]
   effect-visual check <file.html...> [--browser]
-  effect-visual schema
+  effect-visual check <file.html> --shots <folder>
+  effect-visual schema [explanation|model|document|blocks]
   effect-visual --help | -h
+
+Explain a pull request:
+  1. pr writes a starter { "explanation": {...} } with the facts filled in, and prints how long the page may be.
+  2. Replace its title, and write its lead, sections and limits. schema explanation shows an example of each figure.
+  3. compile makes the page. It takes no --style or --title, and it is standalone unless you pass --mode t3.
+  4. check --shots runs the browser check and saves the page at 390 and 728 px, in light and dark, and as a PDF.
+  With --workbench, pr writes the interactive page with every changed file and its diff instead.
 `
 
 const SCHEMA_OVERVIEW = {
+  explanation: EXPLANATION_OVERVIEW,
   model: {
     usage:
       "Instead of a document, supply { model: { _tag, ...inputs } }. Set --mode and --style on the command line.",
@@ -259,9 +272,40 @@ const runCompileCmd = (
     }
 
     yield* Console.log(
-      `Compiled ${outputPath} (${String(result.bytes)} bytes, bundle ${String(result.bundleBytes)} bytes)`
+      result.length === undefined
+        ? `Compiled ${outputPath} (${String(result.bytes)} bytes, bundle ${String(result.bundleBytes)} bytes)`
+        : `Compiled ${outputPath} (${String(result.bytes)} bytes). It uses ${result.length}.`
     )
     return 0
+  })
+
+const makeFolder = (folder: string): Effect.Effect<void, CompileError> =>
+  Effect.tryPromise({
+    try: async () => {
+      await mkdir(folder, { recursive: true })
+    },
+    catch: (error) =>
+      new CompileError({
+        message: `Failed to make ${folder}: ${error instanceof Error ? error.message : String(error)}`
+      })
+  }).pipe(Effect.uninterruptible)
+
+const writeSpec = (
+  specPath: string,
+  spec: unknown
+): Effect.Effect<void, CompileError> =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      await mkdir(path.dirname(path.resolve(specPath)), { recursive: true })
+      await writeFile(specPath, `${JSON.stringify(spec, null, 2)}\n`, {
+        encoding: "utf8",
+        signal
+      })
+    },
+    catch: (error) =>
+      new CompileError({
+        message: `Failed to write ${specPath}: ${error instanceof Error ? error.message : String(error)}`
+      })
   })
 
 const runPrCmd = (
@@ -277,6 +321,7 @@ const runPrCmd = (
     let compileOut: string | undefined
     let style: ThemeStyle | undefined
     let mode: RenderMode | undefined
+    let workbench = false
 
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i] ?? ""
@@ -288,6 +333,8 @@ const runPrCmd = (
         i += 1
       } else if (arg === "--local") {
         local = true
+      } else if (arg === "--workbench") {
+        workbench = true
       } else if (arg === "--base") {
         base = yield* nextArg(args, i, arg)
         i += 1
@@ -325,32 +372,38 @@ const runPrCmd = (
       })
     }
 
-    const doc = local
+    const needsWorkbench = [
+      ["--compile", compileOut],
+      ["--style", style],
+      ["--mode", mode]
+    ].find(([, value]) => value !== undefined)?.[0]
+    if (!workbench && needsWorkbench !== undefined) {
+      return yield* new CliUsageError({
+        message: `${needsWorkbench} needs --workbench. Without it, pr writes a starter that you complete first and then pass to compile.`
+      })
+    }
+
+    const facts = local
       ? yield* fetchLocalBranch(base, cwd)
-      : yield* fetchGithubPr(prRef ?? "", repo)
+      : yield* fetchGithubPr(prRef ?? "", { repo, comments: workbench })
+
+    if (!workbench) {
+      const starter = explanationStarter(facts)
+      yield* writeSpec(outSpec, starter)
+      yield* Console.log(
+        `Wrote a starter explanation to ${outSpec}\n${describeAllowance(starter.explanation.source.changed.core)}.\nReplace its title, write its lead, sections and limits, then run compile.`
+      )
+      return 0
+    }
 
     const enrichedDoc = {
-      ...doc,
+      ...workbenchDocument(facts),
       ...(style !== undefined ? { style } : {}),
       ...(mode !== undefined ? { mode } : {})
     }
 
-    const specPath = outSpec
-    yield* Effect.tryPromise({
-      try: async (signal) => {
-        await mkdir(path.dirname(path.resolve(specPath)), { recursive: true })
-        await writeFile(specPath, `${JSON.stringify(enrichedDoc, null, 2)}\n`, {
-          encoding: "utf8",
-          signal
-        })
-      },
-      catch: (error) =>
-        new CompileError({
-          message: `Failed to write ${specPath}: ${error instanceof Error ? error.message : String(error)}`
-        })
-    })
-
-    yield* Console.log(`Wrote PR spec to ${specPath}`)
+    yield* writeSpec(outSpec, enrichedDoc)
+    yield* Console.log(`Wrote PR spec to ${outSpec}`)
 
     if (compileOut !== undefined) {
       const options: CompileOptions = {
@@ -388,11 +441,16 @@ const runCheckCmd = (
 ): Effect.Effect<number, VisualError> =>
   Effect.gen(function* () {
     let browser = false
+    let shots: string | undefined
     const files: Array<string> = []
 
-    for (const arg of args) {
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i] ?? ""
       if (arg === "--browser") {
         browser = true
+      } else if (arg === "--shots") {
+        shots = yield* nextArg(args, i, arg)
+        i += 1
       } else if (arg.startsWith("-")) {
         return yield* new CliUsageError({
           message: `Unknown check option: ${arg}`
@@ -407,10 +465,22 @@ const runCheckCmd = (
         message: "check requires at least one HTML file path."
       })
     }
+    if (shots !== undefined && files.length > 1) {
+      return yield* new CliUsageError({
+        message: "--shots takes one HTML file at a time."
+      })
+    }
+    if (shots !== undefined) yield* makeFolder(shots)
 
     const allIssues: Array<string> = []
     for (const file of files) {
-      const issues = yield* checkHtmlFile(file, { browser })
+      const issues = yield* checkHtmlFile(file, {
+        browser,
+        ...(shots !== undefined ? { shots } : {})
+      })
+      if (shots !== undefined) {
+        yield* Console.log(`Pictures: ${path.resolve(shots)}`)
+      }
       if (issues.length === 0) {
         yield* Console.log(`PASS: ${file}`)
       } else {
@@ -426,6 +496,23 @@ const runCheckCmd = (
 
     return 0
   })
+
+const runSchemaCmd = ([part, ...rest]: ReadonlyArray<string>): Effect.Effect<
+  number,
+  CliUsageError
+> => {
+  const shown =
+    part === undefined
+      ? SCHEMA_OVERVIEW
+      : Object.entries(SCHEMA_OVERVIEW).find(([name]) => name === part)?.[1]
+  return shown === undefined || rest.length > 0
+    ? Effect.fail(
+        new CliUsageError({
+          message: `schema takes one of: ${Object.keys(SCHEMA_OVERVIEW).join(", ")}, or nothing for all of them.`
+        })
+      )
+    : Console.log(JSON.stringify(shown, null, 2)).pipe(Effect.as(0))
+}
 
 export const runCli = (
   argv: ReadonlyArray<string>
@@ -448,9 +535,7 @@ export const runCli = (
     case "check":
       return runCheckCmd(rest)
     case "schema":
-      return Console.log(JSON.stringify(SCHEMA_OVERVIEW, null, 2)).pipe(
-        Effect.as(0)
-      )
+      return runSchemaCmd(rest)
     default:
       return Effect.fail(
         new CliUsageError({

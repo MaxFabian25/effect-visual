@@ -16,7 +16,7 @@ Help the reader make a comparison, predict a result, or decide what to do. A use
 
 ## Operating Context
 
-The CLI validates a document and compiles that same input for a narrow inline view or a standalone page. The reader can change assumptions locally, check exact values and return to the starting state. A separate workbench supports code review.
+The CLI validates a document and compiles that same input for a narrow inline view or a standalone page. The reader can change assumptions locally, check exact values and return to the starting state. For a pull request, the default is a page that explains its idea and its outcome to somebody who reads no code. The interactive workbench with the diffs is made only when the author asks for it.
 
 ## Capabilities and Constraints
 

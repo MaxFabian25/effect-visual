@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { join, parse, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { Effect, Option, Schema } from "effect"
 import { auditAccessibleNames, auditMarkup } from "effect-ui-extra/a11y"
@@ -11,6 +11,7 @@ import {
   VisualDocumentSchema
 } from "../schema/index.js"
 import { compileVisualDocument } from "./build.js"
+import { checkExplanation } from "./checkExplanation.js"
 import { checkFigures } from "./checkFigures.js"
 import { checkRetry } from "./checkRetry.js"
 
@@ -80,6 +81,11 @@ const decodeJson = <S extends Schema.Top & Schema.Decoder<unknown, never>>(
     onExcessProperty: "error"
   })(candidate)
 }
+
+/** The main element of a page that is rendered while compiling. It has no script and no saved spec. */
+const EXPLANATION = "main[data-ev-explanation]"
+/** What the browser check waits for. */
+const READY = `.ev-root[data-ev-mounted="true"], ${EXPLANATION}`
 
 const EXTERNAL_URL_RE = /^(?:https?:\/\/|\/\/)/i
 const CSS_EXTERNAL_URL_RE =
@@ -266,6 +272,7 @@ const sameDocument = Schema.toEquivalence(VisualDocumentSchema)
 const auditPage = (htmlText: string) => {
   const issues: Array<string> = []
   let saved: Parameters<typeof compileVisualDocument> | undefined
+  let isExplanation = false
   const win = new Window()
 
   try {
@@ -292,6 +299,19 @@ const auditPage = (htmlText: string) => {
           )
       } catch (error) {
         issues.push("Cannot verify the saved model: " + String(error))
+      }
+    }
+
+    isExplanation = doc.querySelector(EXPLANATION) !== null
+    if (isExplanation) {
+      if (doc.querySelector("script"))
+        issues.push("Static check: an explanation page has a <script>.")
+      for (const el of Array.from(doc.querySelectorAll("*"))) {
+        const handler = el.getAttributeNames().find((name) => /^on/i.test(name))
+        if (handler !== undefined)
+          issues.push(
+            `Static check: an explanation page runs a script from <${el.tagName.toLowerCase()} ${handler}>.`
+          )
       }
     }
 
@@ -413,7 +433,7 @@ const auditPage = (htmlText: string) => {
     win.close()
   }
 
-  return { issues, saved }
+  return { issues, saved, isExplanation }
 }
 
 export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> =>
@@ -467,7 +487,8 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const issues = [];
-  const root = document.querySelector('.ev-root[data-ev-mounted="true"]');
+  const explanation = document.querySelector('${EXPLANATION}');
+  const root = explanation ?? document.querySelector('.ev-root[data-ev-mounted="true"]');
   if (!root) {
     issues.push('missing mounted .ev-root[data-ev-mounted="true"]');
   }
@@ -495,6 +516,11 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   if (retry) {
     for (const el of document.querySelectorAll('.ev-result dt, .ev-result dd, .ev-result p, .ev-choices button, .ev-chart-readout output, .ev-legend-item, .ev-bars-head > span, .ev-bar-row > span'))
       firstRead.add(el);
+  }
+  if (explanation) {
+    for (const el of [explanation, ...explanation.querySelectorAll('*')]) {
+      if (el.localName === 'img' || (hasDirectText(el) && !el.matches('script, style'))) firstRead.add(el);
+    }
   }
   for (const part of Array.from(firstRead)) {
     for (const el of part.querySelectorAll('*')) {
@@ -529,10 +555,11 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     return true;
   };
 
-  const spec = JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  const spec = explanation ? { blocks: [] } : JSON.parse(document.getElementById('ev-spec-json')?.textContent || '{}');
+  if (explanation) issues.push(...(${checkExplanation.toString()})(explanation));
   for (const el of firstRead) {
-    if (fits(el) || (el instanceof HTMLElement && !el.textContent.trim())) continue;
-    const sample = el.getAttribute('aria-label') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
+    if (fits(el) || (el instanceof HTMLElement && el.localName !== 'img' && !el.textContent.trim())) continue;
+    const sample = el.getAttribute('aria-label') || el.getAttribute('alt') || el.textContent.trim() || el.closest('svg')?.getAttribute('aria-label') || el.localName;
     issues.push('First read: clipped or hidden ' + el.localName + ' "' + sample.slice(0, 64) + '"');
   }
   if (spec.context) {
@@ -920,11 +947,38 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
   return start;
 })()`
 
+/** `--shots` saves these widths. */
+const SAVED_WIDTHS: ReadonlyArray<number> = [390, 728]
+
+/** Opens the page at each width in both colour schemes. With `shots`, it saves each view and a PDF in that existing folder. */
 export const checkBrowserHtml = (
-  htmlPath: string
+  htmlPath: string,
+  {
+    shots,
+    viewports = SAVED_WIDTHS
+  }: {
+    readonly shots?: string | undefined
+    readonly viewports?: ReadonlyArray<number>
+  } = {}
 ): Effect.Effect<ReadonlyArray<string>, never> => {
   const sessionId = `ev-check-${crypto.randomUUID().slice(0, 8)}`
   const fileUrl = pathToFileURL(resolve(htmlPath)).href
+  const save = Effect.fnUntraced(function* (
+    folder: string,
+    name: string,
+    ...command: ReadonlyArray<string>
+  ) {
+    const file = join(resolve(folder), `${parse(htmlPath).name}-${name}`)
+    const saved = yield* runAgentBrowser([
+      "--session",
+      sessionId,
+      ...command,
+      file
+    ])
+    return saved.exitCode === 0
+      ? []
+      : [`Failed to save ${file}: ${saved.stderr || saved.stdout}`]
+  })
 
   const runCheck = Effect.gen(function* () {
     const issues: Array<string> = []
@@ -944,7 +998,6 @@ export const checkBrowserHtml = (
     }
 
     const schemes = ["light", "dark"] as const
-    const viewports = [390, 728] as const
 
     for (const scheme of schemes) {
       const mediaRes = yield* runAgentBrowser([
@@ -995,7 +1048,7 @@ export const checkBrowserHtml = (
                 "--session",
                 sessionId,
                 "wait",
-                '.ev-root[data-ev-mounted="true"]',
+                READY,
                 "--timeout",
                 "5000"
               ])
@@ -1005,6 +1058,26 @@ export const checkBrowserHtml = (
             `Browser check [${scheme}@${String(viewportWidth)}px]: load failed: ${ready.stderr || ready.stdout}`
           )
           continue
+        }
+
+        // The audit presses controls, so the picture comes first.
+        if (shots !== undefined && SAVED_WIDTHS.includes(viewportWidth)) {
+          yield* runAgentBrowser([
+            "--session",
+            sessionId,
+            "eval",
+            "document.fonts.ready.then(() => true)"
+          ])
+          issues.push(
+            ...(yield* save(
+              shots,
+              `${String(viewportWidth)}-${scheme}.png`,
+              "screenshot",
+              "--full"
+            ))
+          )
+          if (scheme === "light" && viewportWidth === 728)
+            issues.push(...(yield* save(shots, "print.pdf", "pdf")))
         }
 
         const evalRes = yield* runAgentBrowser([
@@ -1133,7 +1206,7 @@ const checkModelPage = Effect.fnUntraced(
 
 export const checkHtmlFile = (
   htmlPath: string,
-  options?: { readonly browser?: boolean }
+  options?: { readonly browser?: boolean; readonly shots?: string }
 ): Effect.Effect<ReadonlyArray<string>, never> =>
   Effect.gen(function* () {
     const readResult = yield* Effect.tryPromise({
@@ -1148,14 +1221,18 @@ export const checkHtmlFile = (
       return [`Failed to read ${htmlPath}: ${readResult.error}`]
     }
 
-    const { issues, saved } = auditPage(readResult.text)
+    const { issues, saved, isExplanation } = auditPage(readResult.text)
     const staticIssues = saved
       ? [...issues, ...(yield* checkModelPage(readResult.text, saved))]
       : issues
-    if (options?.browser !== true) {
+    if (options?.browser !== true && options?.shots === undefined) {
       return staticIssues
     }
 
-    const browserIssues = yield* checkBrowserHtml(htmlPath)
+    const browserIssues = yield* checkBrowserHtml(htmlPath, {
+      shots: options.shots,
+      // The labels of an explanation are placed for a phone of 360 px.
+      ...(isExplanation ? { viewports: [360, ...SAVED_WIDTHS] } : {})
+    })
     return [...staticIssues, ...browserIssues]
   })

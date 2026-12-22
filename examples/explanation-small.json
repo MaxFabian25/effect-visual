@@ -1,0 +1,82 @@
+{
+  "explanation": {
+    "title": "The size of a pull request page",
+    "lead": "The compiler looked for one small file in its own folder. When it was installed beside other packages, the file wasn’t there, so every pull request page got about 87,000 bytes larger. Now it finds the file in both places.",
+    "source": {
+      "_tag": "PullRequest",
+      "repo": "MaxFabian25/effect-visual",
+      "number": 25,
+      "url": "https://github.com/MaxFabian25/effect-visual/pull/25",
+      "state": "merged",
+      "date": "2026-12-22",
+      "changed": { "core": 20, "tests": 74, "mechanical": 0 }
+    },
+    "sections": [
+      {
+        "heading": "One page, installed in two ways",
+        "text": "A page that opens inside T3 should stay small, so the compiler warns above 512,000 bytes. The page about this pull request is below that when the compiler is installed on its own. Installed beside other packages, it used to go over.",
+        "figure": {
+          "_tag": "Amounts",
+          "unit": "bytes",
+          "rows": [
+            { "label": "On its own", "value": 500710 },
+            {
+              "label": "Beside others",
+              "note": "before",
+              "value": 587738,
+              "mark": true
+            },
+            { "label": "Beside others", "note": "now", "value": 500710 }
+          ],
+          "limit": { "value": 512000, "text": "warns above" }
+        },
+        "caption": "Blue is the page that grew. All three were compiled from the same input, with the version before this change and the version after it."
+      },
+      {
+        "heading": "The search for the file",
+        "text": "A page needs one file from a library of interface parts. If the compiler didn’t find that file, it packed the whole library into the page and said nothing. Now it asks Bun, which runs it, where the library is.",
+        "figure": {
+          "_tag": "Steps",
+          "rows": [
+            {
+              "label": "Before",
+              "steps": [
+                { "text": "Look in its own folder" },
+                { "text": "Find nothing" },
+                { "text": "Pack the whole library", "mark": true }
+              ]
+            },
+            {
+              "label": "Now",
+              "steps": [
+                { "text": "Ask Bun for the library" },
+                { "text": "Find the file" },
+                { "text": "Pack that file" }
+              ]
+            },
+            {
+              "label": "Now, with the file missing",
+              "steps": [
+                { "text": "Ask Bun for the library" },
+                { "text": "Find nothing" },
+                { "text": "Pack that file" }
+              ],
+              "stop": { "after": 2, "text": "the compiler stops" }
+            }
+          ]
+        }
+      }
+    ],
+    "limits": [
+      {
+        "claim": "A long pull request still goes over.",
+        "text": "Another page fell from 613,992 to 527,151 bytes, which is still above the warning, because its own content takes the room."
+      },
+      {
+        "claim": "The compiler depends on the name of that file.",
+        "text": "If the library renames it, pull request pages stop compiling until somebody changes the path here."
+      }
+    ],
+    "evidence": "A test installs the compiler beside its packages and compares the page with one from its own folder, byte by byte."
+  }
+}

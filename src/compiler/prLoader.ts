@@ -1,15 +1,10 @@
 import { Effect, Schema } from "effect"
-import {
-  classifyFile,
-  extractFileGraph,
-  parseUnifiedDiffByFile
-} from "../core/prExtractor.js"
+import { classifyFile, parseUnifiedDiffByFile } from "../core/prExtractor.js"
+import type { BranchFacts, PullRequestFacts } from "../core/pullRequest.js"
 import { detectLangFromPath } from "../core/syntax.js"
 import { PrSourceError } from "../errors.js"
-import { PrWorkbenchBlockSchema } from "../schema/blocks.js"
-import type { DiffComment, PrFile, PrWorkbenchBlock } from "../schema/blocks.js"
+import type { DiffComment, PrFile } from "../schema/blocks.js"
 import type { FileStatus } from "../schema/common.js"
-import type { VisualDocument } from "../schema/index.js"
 
 export interface ParsedPrRef {
   readonly number: number
@@ -34,6 +29,9 @@ const GithubPrMetaSchema = openStruct({
   title: Schema.String,
   body: Schema.optional(Schema.NullOr(Schema.String)),
   html_url: Schema.optional(Schema.String),
+  created_at: Schema.String,
+  closed_at: Schema.optional(Schema.NullOr(Schema.String)),
+  merged_at: Schema.optional(Schema.NullOr(Schema.String)),
   user: Schema.optional(Schema.NullOr(GithubUserSchema)),
   head: Schema.optional(GithubBranchRefSchema),
   base: Schema.optional(GithubBranchRefSchema)
@@ -205,47 +203,16 @@ const parseJsonDecode = <T>(
     )
   )
 
-const buildSummaryBullets = (
-  files: ReadonlyArray<PrFile>,
-  extraNote?: string
-): ReadonlyArray<string> => {
-  let additions = 0
-  let deletions = 0
-  let core = 0
-  let tests = 0
-  let mechanical = 0
-  for (const file of files) {
-    additions += file.additions
-    deletions += file.deletions
-    if (file.category === "core") core += 1
-    else if (file.category === "tests") tests += 1
-    else mechanical += 1
-  }
-  const summary: Array<string> = [
-    `${String(files.length)} files changed (+${String(additions)} / -${String(deletions)}): ${String(core)} core, ${String(tests)} tests, ${String(mechanical)} mechanical.`
-  ]
-  if (extraNote !== undefined && extraNote.length > 0) {
-    summary.push(extraNote)
-  }
-  return summary
-}
-
-const firstBodyParagraph = (body?: string | null): string | undefined => {
-  if (body === undefined || body === null) return undefined
-  const first = body
-    .split(/\r?\n\r?\n/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .find((p) => p.length > 0 && !p.startsWith("<!--"))
-  if (first === undefined) return undefined
-  return first.length > 240 ? `${first.slice(0, 237)}...` : first
-}
-
+/** Review comments need a request of their own, so only the workbench asks for them. */
 export const fetchGithubPr = (
   prArg: string,
-  repoArg?: string
-): Effect.Effect<VisualDocument, PrSourceError> =>
+  options: {
+    readonly repo?: string | undefined
+    readonly comments: boolean
+  }
+): Effect.Effect<PullRequestFacts, PrSourceError> =>
   Effect.gen(function* () {
-    const ref = yield* parsePrRef(prArg, repoArg)
+    const ref = yield* parsePrRef(prArg, options.repo)
     const repo =
       ref.repo ??
       (yield* runCheckedCommand([
@@ -286,7 +253,7 @@ export const fetchGithubPr = (
       [
         runCheckedCommand(metaCmd),
         runCheckedCommand(filesCmd),
-        runCheckedCommand(commentsCmd)
+        options.comments ? runCheckedCommand(commentsCmd) : Effect.succeed("[]")
       ],
       { concurrency: 3 }
     )
@@ -348,39 +315,26 @@ export const fetchGithubPr = (
       }
     }
 
-    const graph = extractFileGraph(prFiles)
-    const author = meta.user?.login
-    const headRef = meta.head?.ref
-    const baseRef = meta.base?.ref
-    const branch =
-      headRef !== undefined && baseRef !== undefined
-        ? `${headRef} -> ${baseRef}`
-        : headRef
-    const url = meta.html_url
-    const title = `PR #${String(meta.number)}: ${meta.title}`
-
-    const block: PrWorkbenchBlock = PrWorkbenchBlockSchema.make({
-      title,
-      subtitle: repo,
-      ...(author !== undefined ? { author } : {}),
-      ...(branch !== undefined ? { branch } : {}),
-      ...(url !== undefined ? { url } : {}),
-      summary: buildSummaryBullets(prFiles, firstBodyParagraph(meta.body)),
-      graph,
-      files: prFiles
-    })
-
     return {
-      title,
-      subtitle: `${repo} #${String(meta.number)}`,
-      blocks: [block]
+      repo,
+      number: meta.number,
+      title: meta.title,
+      body: meta.body,
+      url: meta.html_url,
+      author: meta.user?.login,
+      headRef: meta.head?.ref,
+      baseRef: meta.base?.ref,
+      createdAt: meta.created_at,
+      closedAt: meta.closed_at,
+      mergedAt: meta.merged_at,
+      files: prFiles
     }
   })
 
 export const fetchLocalBranch = (
   base = "origin/main",
   cwd?: string
-): Effect.Effect<VisualDocument, PrSourceError> =>
+): Effect.Effect<BranchFacts, PrSourceError> =>
   Effect.gen(function* () {
     const commonArgs = [
       "git",
@@ -428,21 +382,14 @@ export const fetchLocalBranch = (
       }
     })
 
-    const graph = extractFileGraph(prFiles)
-    const title = `Local diff: ${headBranch} vs ${base}`
-
-    const block: PrWorkbenchBlock = PrWorkbenchBlockSchema.make({
-      title,
-      subtitle: `Base: ${base}`,
-      branch: `${headBranch} -> ${base}`,
-      summary: buildSummaryBullets(prFiles),
-      graph,
-      files: prFiles
-    })
-
+    const date = yield* runCheckedCommand(
+      ["git", "log", "-1", "--format=%cs"],
+      cwd
+    )
     return {
-      title,
-      subtitle: `${headBranch} against ${base}`,
-      blocks: [block]
+      branch: headBranch,
+      base,
+      date: date.trim(),
+      files: prFiles
     }
   })
