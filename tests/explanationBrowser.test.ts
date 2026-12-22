@@ -17,6 +17,8 @@ import {
 import { textWidth } from "../src/core/textWidth.js"
 import type { ExplanationFigure } from "../src/schema/explanation.js"
 
+const PATH = "`packages/server/src/http/middleware/auth.ts`"
+
 const example = async (name: string): Promise<unknown> =>
   Bun.file(join(import.meta.dir, `../examples/explanation-${name}.json`)).json()
 
@@ -34,7 +36,7 @@ const explain = (...figures: ReadonlyArray<ExplanationFigure>) => ({
       heading: "Labels",
       text: "One figure.",
       figure,
-      caption: "Blue is `v2`, and the line is at `400 ms`."
+      caption: `See ${PATH}. Blue is \`v2\`.`
     })),
     limits: [{ claim: "None.", text: "This page tests its figures." }]
   }
@@ -180,6 +182,77 @@ const PAGES: Record<string, () => unknown> = {
           }
         ]
       })
+    ),
+  "code that is wider than its label": () =>
+    explain(
+      FitFigureSchema.make({
+        left: PATH,
+        right: "Server",
+        newest: "v1.0.0",
+        states: [{ ...state(PATH, "v1.0.0"), when: PATH, note: PATH }]
+      }),
+      StepsFigureSchema.make({
+        rows: [
+          {
+            label: PATH,
+            steps: [{ text: "Open" }, { text: "Close", mark: true }],
+            stop: { after: 1, text: "fails in `compileVisualDocument`" }
+          },
+          {
+            label: "Now",
+            steps: [{ text: PATH }, { text: "Close" }, { text: "Leave" }]
+          }
+        ]
+      }),
+      TimelineFigureSchema.make({
+        unit: "ms",
+        from: 0,
+        to: 1000,
+        ticks: [0, 500, 1000],
+        moment: { at: 500, text: "calls `validateExplanationInput`" },
+        panels: [
+          {
+            label: PATH,
+            lanes: [{ name: PATH, spans: [{ from: 0, to: 900, text: "runs" }] }]
+          }
+        ]
+      }),
+      amounts("ms", [100, PATH], [PATH, 50], ["Now", 200]),
+      LayersFigureSchema.make({
+        layers: [
+          { name: PATH, parts: [{ text: PATH, mark: true }], passes: PATH },
+          { name: "Database", parts: [{ text: "Tables" }] }
+        ]
+      }),
+      ViewsFigureSchema.make({
+        arrange: "beside",
+        views: [PATH, "Two", "Three"].map((label) => ({
+          label,
+          lines: [{ text: PATH }]
+        }))
+      })
+    ),
+  "a line at the start of a span or its text": () =>
+    explain(
+      TimelineFigureSchema.make({
+        unit: "clock",
+        from: "09:00",
+        to: "11:00",
+        ticks: ["09:00", "11:00"],
+        moment: { at: "09:00", text: "starts" },
+        panels: [
+          {
+            label: "Now",
+            lanes: [
+              {
+                name: "Worker",
+                spans: [{ from: "09:00", to: "11:00", text: "till" }]
+              }
+            ]
+          }
+        ]
+      }),
+      timeline("ms", [0, 500, 1000], 498.2, [200, 900, "`worker_loop`"])
     ),
   "times, steps and views": () =>
     explain(
@@ -408,7 +481,7 @@ describe.skipIf(Bun.which("agent-browser") === null)(
       ],
       [
         "a word that doesn't fit in its step",
-        "<style>.step { max-width: 40px }</style>",
+        "<style>.step { max-width: 40px; overflow-wrap: normal }</style>",
         'clipped or hidden span "Pack the whole library"'
       ],
       [

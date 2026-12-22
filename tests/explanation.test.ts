@@ -265,6 +265,16 @@ describe("figures", () => {
     expect((await draw(long)).all(".stack")).toHaveLength(1)
   })
 
+  test("Steps takes a word that breaks after its hyphen", async () => {
+    const words = ["Open", "Send server-rendered HTML", "Read", "Save", "Close"]
+    const { texts } = await draw(
+      StepsFigureSchema.make({
+        rows: [{ label: "Now", steps: words.map((text) => ({ text })) }]
+      })
+    )
+    expect(texts(".step")).toEqual(words)
+  })
+
   test("Timeline works out places and lengths from times of day", async () => {
     const { texts, share, description } = await draw(morning)
     expect(texts(".length")).toEqual(["1 h 43 min"])
@@ -371,6 +381,7 @@ describe("figures", () => {
     }
     expect(await flush("12:00")).toBe(1)
     expect(await flush("09:30")).toBe(0)
+    expect(await flush("09:00")).toBe(0)
   })
 
   test("the label of a limit uses the room above the values", async () => {

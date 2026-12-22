@@ -39,6 +39,12 @@ const namesWidth = (names: ReadonlyArray<string>): number =>
 /** Between two texts, or a bar and its value. */
 const GAP = 10
 
+/** Around the text inside a span, up to an edge or a line that crosses it. */
+const INSIDE = 16
+
+/** Between two places where a line can break. */
+const BREAK = /\s+|(?<=\p{L}-)(?=\p{L})/u
+
 type Side = "left" | "right"
 
 /** The side of a line on which its label has room. Without room on either, the wider side, where the label wraps. */
@@ -100,12 +106,12 @@ export const stepsStack = ({ rows }: StepsFigure): boolean =>
       steps.some(
         ({ text }) =>
           textWidth(text) > room * 3 ||
-          text.split(/\s+/u).some((word) => textWidth(word) > room)
+          text.split(BREAK).some((word) => textWidth(word) > room)
       )
     )
   })
 
-/** Code breaks anywhere. Any other word needs to fit in its column, or it covers the next one. */
+/** Code can break inside a name. Any other word needs to fit in its column, or it is cut in two. */
 const wordWithoutColumn = ({ rows }: StepsFigure) =>
   rows
     .flatMap(({ steps }) => {
@@ -113,7 +119,7 @@ const wordWithoutColumn = ({ rows }: StepsFigure) =>
       return steps.flatMap(({ text }) =>
         textParts(text)
           .filter(({ code }) => !code)
-          .flatMap((part) => part.text.split(/\s+/u))
+          .flatMap((part) => part.text.split(BREAK))
           .filter((word) => textWidth(word, "page") > room)
       )
     })
@@ -167,6 +173,8 @@ export interface TimelineSpan {
   /** The span goes on past the edge of the scale, so it is drawn without an end. */
   readonly opens: boolean
   readonly runsOn: boolean
+  /** A grey span without a start has no edge to stay clear of, so its text begins where the scale does. */
+  readonly flush: boolean
   /** The next span begins where this one ends. */
   readonly meetsNext: boolean
   /** Inside the span or beside it, to the right or left of `at`. Without room for either, centred on `at` below the lane. */
@@ -243,7 +251,7 @@ export const layoutTimeline = (figure: TimelineFigure) => {
       const to = place(span.to)
       const next = spans[index + 1]
       const nextFrom = next ? place(next.from) : 100
-      const needed = share(textWidth(span.text) + 12)
+      const needed = share(textWidth(span.text) + INSIDE)
       const cut = (low: number, high: number) =>
         line !== undefined && line > low && line < high
 
@@ -271,13 +279,16 @@ export const layoutTimeline = (figure: TimelineFigure) => {
       taken =
         label.place === "beside" && label.side === "right" ? to + needed : to
 
+      const mark = span.mark === true
+      const opens = isPiece && from === 0
       return {
         from,
         to,
         text: span.text,
-        mark: span.mark === true,
-        opens: isPiece && from === 0,
+        mark,
+        opens,
         runsOn: to === 100,
+        flush: opens && !mark && label.at === from && line !== from,
         meetsNext: next !== undefined && nextFrom === to,
         label
       }

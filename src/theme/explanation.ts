@@ -38,9 +38,10 @@ p, li { max-width: 620px; text-wrap: pretty; }
 h1 + p { margin-top: 12px; }
 h2 + p, p + p { margin-top: 8px; }
 section { margin-top: 48px; }
-/* A word that doesn't fit in a figure sticks out, so that the browser check reports it. */
-figure { margin-top: 24px; font-size: 15px; line-height: 20px; overflow-wrap: normal; }
-.step > span, .span .text { min-width: 0; }
+/* A path or a name in code can be wider than its label, and then it breaks. */
+figure { margin-top: 24px; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+/* Text that still doesn't fit sticks out of its box, so that the browser check reports it. */
+.step > span, .span .text, .name > span, .layer > span { min-width: 0; }
 figcaption { margin-top: 24px; max-width: 620px; color: var(--second); font-size: 15px; line-height: 22px; text-wrap: pretty; }
 code { font-family: var(--mono); font-size: .92em; font-variant-numeric: tabular-nums; }
 figure code, .when .code { font: var(--value)/20px var(--mono); }
@@ -59,7 +60,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 /* Fit */
 .states { display: grid; gap: 20px; }
 .state { display: grid; grid-template-columns: 140px 1fr 104px; column-gap: 16px; align-items: center; }
-.when > span { display: block; overflow-wrap: anywhere; }
+.when > span { display: block; }
 .piece { display: flex; grid-column: 2; }
 .head { color: var(--second); margin-bottom: -10px; }
 .head .piece > * { flex: 1; }
@@ -68,7 +69,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .half.new { color: var(--fg); --edge: var(--blue); --in: var(--fill); }
 .half.right { margin-left: -27px; padding: 8px 14px 8px 36px; }
 .apart .half.right { margin-left: -8px; }
-.half .part { position: relative; min-width: 0; overflow-wrap: anywhere; background: var(--in); }
+.half .part { position: relative; min-width: 0; background: var(--in); }
 .shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .shape .edge { overflow: visible; }
 .shape rect { height: calc(100% - 1px); fill: var(--in); stroke: var(--edge); }
@@ -83,7 +84,6 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 /* Steps */
 .steps { position: relative; display: grid; grid-template-columns: repeat(var(--columns), 1fr); margin-top: 10px; }
 .step { grid-row: 1; grid-column: var(--column); display: flex; align-items: center; min-width: 0; min-height: 52px; padding: 6px 12px; border: 1px solid var(--line); border-left-width: 0; }
-.step code { overflow-wrap: anywhere; }
 .step.first { border-left-width: 1px; border-radius: 6px 0 0 6px; }
 .step.last { border-radius: 0 6px 6px 0; }
 .step.new { position: relative; border: 1px solid var(--blue); background: var(--fill); }
@@ -137,7 +137,6 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 /* Layers */
 .layer { display: grid; grid-template-columns: var(--column) 1fr; align-items: center; padding: 12px 0; border-top: 1px solid var(--hair); }
 .layer > span { padding-right: 12px; }
-.name > span, .layer > span, .drawing h3, .view h3 { min-width: 0; overflow-wrap: break-word; }
 .layer:last-child, .layer:has(+ .passes) { border-bottom: 1px solid var(--hair); }
 .passes + .layer { border-top: 1px solid var(--hair); }
 .parts { display: flex; flex-wrap: wrap; gap: 4px 24px; }
@@ -149,7 +148,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .views { display: grid; gap: 28px 24px; align-items: start; }
 .views.side { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
 .view > :last-child { margin-top: 10px; }
-.output { padding: 10px 0; border: 1px solid var(--hair); font: var(--value)/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.output { padding: 10px 0; border: 1px solid var(--hair); font: var(--value)/20px var(--mono); white-space: pre-wrap; }
 .output > div { padding: 1px 14px; }
 .output .new { background: var(--fill); box-shadow: inset 3px 0 var(--blue); }
 

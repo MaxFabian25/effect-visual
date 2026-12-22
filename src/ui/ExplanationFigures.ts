@@ -249,7 +249,7 @@ const renderSpan = <M>(h: Html.H<M>, span: TimelineSpan) => {
       "span",
       span.mark && "new",
       span.opens && "opens",
-      span.opens && !span.mark && label.at === span.from && "flush",
+      span.flush && "flush",
       span.runsOn && "runs-on",
       span.meetsNext && "meets-next"
     )
