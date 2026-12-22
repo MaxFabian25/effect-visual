@@ -210,7 +210,7 @@
       },
       {
         "heading": "When one fact changes",
-        "text": "The slower car starts at 72 km/h and stops at 40 m. A car that starts at 90 km/h still does about 65 km/h at that place. If the author changes 90 to 81, that speed falls to 45 km/h, and the drawing, the labels and the equation all follow.",
+        "text": "The slower car starts at 72 km/h and stops at 40 m. A car that starts at 90 km/h still does 64.9 km/h at that place. If the author changes 90 to 81, that speed falls to 45 km/h, and the drawing, the labels and the equation all follow.",
         "figure": {
           "_tag": "Amounts",
           "unit": "km/h",

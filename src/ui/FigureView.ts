@@ -18,10 +18,35 @@ const colors: Record<FigurePaint, string> = {
 
 const reading = { "data-ev-first-read": "" }
 
+/** Where the measured edges of a path belong, in the units of the drawing. */
+const measuredEdges = (
+  { measure }: FigureDrawing["paths"][number],
+  scale: FigureDrawing["scale"]
+) => {
+  if (!measure || !scale) return {}
+  const place = (value: number) =>
+    String(
+      scale.left +
+        ((value - scale.min) / (scale.max - scale.min)) *
+          (scale.right - scale.left)
+    )
+  return {
+    "data-ev-measure": measure.name,
+    ...(measure.left === undefined
+      ? {}
+      : { "data-ev-left": place(measure.left) }),
+    ...(measure.right === undefined
+      ? {}
+      : { "data-ev-right": place(measure.right) })
+  }
+}
+
 export const renderDrawing = <M>(
   h: Html.H<M>,
   art: FigureDrawing,
-  height: number
+  height: number,
+  // A page without a saved spec carries what the browser check has to measure.
+  measured = false
 ) =>
   h.svg
     .attrs({
@@ -39,7 +64,8 @@ export const renderDrawing = <M>(
           stroke: colors[path.stroke ?? "ink"],
           fill: colors[path.fill ?? "none"],
           "stroke-width": String(path.width ?? 1.5),
-          ...(path.dash ? { "stroke-dasharray": "5 4" } : {})
+          ...(path.dash ? { "stroke-dasharray": "5 4" } : {}),
+          ...(measured ? measuredEdges(path, art.scale) : {})
         })
       ),
       ...(art.labels ?? []).map((label) =>

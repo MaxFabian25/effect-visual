@@ -126,6 +126,8 @@ export const TimelineFigureSchema = Schema.TaggedStruct("Timeline", {
     if (Number.isNaN(start) || Number.isNaN(end)) return scale
     if (start >= end)
       return { path: ["to"], issue: "End the scale after it starts." }
+    if (!Number.isFinite(end - start))
+      return { path: ["to"], issue: "Use a finite range." }
 
     for (const [index, tick] of ticks.entries()) {
       const path = ["ticks", index]
@@ -296,12 +298,17 @@ export const ChangedLinesSchema = Schema.Struct({
 })
 export type ChangedLines = typeof ChangedLinesSchema.Type
 
+/** `Date.parse` reads 31 February as 3 March, so the date has to come back unchanged. */
+const isDay = (value: string): boolean => {
+  const time = Date.parse(`${value}T00:00:00Z`)
+  return (
+    !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
+  )
+}
+
 const day = Schema.String.check(
   Schema.makeFilter(
-    (value) =>
-      (/^\d{4}-\d{2}-\d{2}$/u.test(value) &&
-        !Number.isNaN(Date.parse(value))) ||
-      "Write the date as YYYY-MM-DD."
+    (value) => isDay(value) || "Write a real date as YYYY-MM-DD."
   )
 )
 

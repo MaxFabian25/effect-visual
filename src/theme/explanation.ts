@@ -12,7 +12,7 @@ export const explanationStyles = `
   --hair: color-mix(in srgb, var(--fg) 14%, var(--bg));
   --zone: color-mix(in srgb, var(--fg) 9%, transparent);
   --blue: var(--info, light-dark(#0b68cb, #41a4ff));
-  --fill: light-dark(color-mix(in srgb, var(--blue) 26%, var(--bg)), color-mix(in srgb, var(--blue) 48%, var(--bg)));
+  --fill: color-mix(in srgb, var(--blue) 28%, var(--bg));
   --red: light-dark(#c62a2f, #ff7b7f);
   --green: light-dark(#18794e, #4cc38a);
   --sans: 'Geist', var(--font-sans, system-ui, sans-serif);
@@ -52,6 +52,9 @@ svg { flex: none; fill: none; stroke: currentColor; }
 img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--hair); }
 .second { color: var(--second); }
 .panel + .panel { margin-top: 28px; }
+/* A label on a line breaks the line */
+[data-ev-over] { position: relative; z-index: 1; background: var(--bg); box-shadow: 3px 0 var(--bg), -3px 0 var(--bg); }
+.name > [data-ev-over] { background: none; box-shadow: none; }
 
 /* Fit */
 .states { display: grid; gap: 20px; }
@@ -61,16 +64,16 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .head { color: var(--second); margin-bottom: -10px; }
 .head .piece > * { flex: 1; }
 .head .piece > :last-child { padding-left: 26px; }
-.half { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 0; height: 60px; padding: 0 28px 0 14px; color: var(--second); --edge: var(--line); --in: var(--bg); }
+.half { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 0; min-height: 60px; padding: 8px 28px 8px 14px; color: var(--second); --edge: var(--line); --in: var(--bg); }
 .half.new { color: var(--fg); --edge: var(--blue); --in: var(--fill); }
-.half.right { margin-left: -27px; padding: 0 14px 0 36px; }
+.half.right { margin-left: -27px; padding: 8px 14px 8px 36px; }
 .apart .half.right { margin-left: -8px; }
-.part { position: relative; }
-.half code { white-space: nowrap; }
-.shape { position: absolute; inset: 0; width: 100%; height: 60px; overflow: visible; }
+.half .part { position: relative; min-width: 0; overflow-wrap: anywhere; background: var(--in); }
+.shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .shape .edge { overflow: visible; }
-.shape rect { fill: var(--in); stroke: var(--edge); }
-.shape .f { stroke: none; fill: var(--in); }
+.shape rect { height: calc(100% - 1px); fill: var(--in); stroke: var(--edge); }
+.shape path.f { stroke: none; fill: var(--in); }
+.shape line.f { stroke: var(--in); }
 .shape .s { stroke: var(--edge); }
 .verdict { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .verdict svg { width: 15px; height: 15px; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -80,6 +83,7 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 /* Steps */
 .steps { position: relative; display: grid; grid-template-columns: repeat(var(--columns), 1fr); margin-top: 10px; }
 .step { grid-row: 1; grid-column: var(--column); display: flex; align-items: center; min-width: 0; min-height: 52px; padding: 6px 12px; border: 1px solid var(--line); border-left-width: 0; }
+.step code { overflow-wrap: anywhere; }
 .step.first { border-left-width: 1px; border-radius: 6px 0 0 6px; }
 .step.last { border-radius: 0 6px 6px 0; }
 .step.new { position: relative; border: 1px solid var(--blue); background: var(--fill); }
@@ -116,6 +120,8 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .span .text { padding-left: calc(var(--label) + 10px); }
 .span.opens:not(.new) .text { padding-left: var(--label); }
 .span.runs-on, .span.meets-next { border-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.under { position: relative; grid-column: 2; height: 22px; }
+.under > * { position: absolute; top: 2px; --w: var(--wide); left: clamp(0px, var(--at) - var(--w) / 2, 100% - var(--w)); width: var(--w); text-align: center; white-space: nowrap; }
 .beside { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; white-space: nowrap; }
 .beside.right { left: calc(var(--at) + 10px); }
 .beside.left { right: calc(100% - var(--at) + 10px); }
@@ -128,6 +134,8 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 
 /* Layers */
 .layer { display: grid; grid-template-columns: var(--column) 1fr; align-items: center; padding: 12px 0; border-top: 1px solid var(--hair); }
+.layer > span { padding-right: 12px; }
+.name > span, .layer > span, .drawing h3, .view h3 { min-width: 0; overflow-wrap: break-word; }
 .layer:last-child, .layer:has(+ .passes) { border-bottom: 1px solid var(--hair); }
 .passes + .layer { border-top: 1px solid var(--hair); }
 .parts { display: flex; flex-wrap: wrap; gap: 4px 24px; }
@@ -148,8 +156,8 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
 .drawing svg { display: block; width: 100%; max-width: 400px; margin: 12px auto 0; font-size: 12px; }
 .drawing text { stroke: none; fill: var(--fg); }
 .of-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.of-2 svg { font-size: 15px; }
-.of-3 .drawing { display: grid; grid-template-columns: 140px 1fr; align-items: center; }
+.of-2 svg { font-size: 15.5px; }
+.of-3 .drawing { display: grid; grid-template-columns: 140px 1fr; column-gap: 16px; align-items: center; }
 .of-3 svg { margin-top: 0; }
 
 @media (max-width: 600px) {
@@ -162,12 +170,14 @@ img { display: block; max-width: 100%; height: auto; outline: 1px solid var(--ha
   .head .piece { grid-row: 1; }
   .states { gap: 24px; }
   .half { padding-left: 10px; }
+  .under { grid-column: 1; }
+  .under > * { --w: var(--narrow); }
   .step { padding: 6px 8px; line-height: 18px; }
   .plot { --names: 0px; }
   .row { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
   .name { display: flex; flex-wrap: wrap; column-gap: 8px; }
   .name > span { padding: 0; }
-  .name.beyond { padding-left: calc(var(--at) + 10px); }
+  .name > [data-ev-over] { background: var(--bg); box-shadow: 3px 0 var(--bg); }
   .lane { height: 34px; }
   .amounts .rows::before { content: none; }
   .row:has(+ .row) .zone { bottom: 0; }

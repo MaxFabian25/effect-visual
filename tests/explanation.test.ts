@@ -210,14 +210,23 @@ describe("figures", () => {
       fit(fitState("v1", "v1"), fitState("v2", "v1"), fitState("v2", "v3"))
     )
     expect(texts(".verdict")).toEqual(["fits", "doesn’t fit", "doesn’t fit"])
-    const edges = all(".half path.s").map(
-      (el) => /H7 (.*) V59/u.exec(el.getAttribute("d") ?? "")?.[1]
+    const edges = all(".half path.f").map(
+      (el) => /H7 (.*) H/u.exec(el.getAttribute("d") ?? "")?.[1]
     )
     expect(edges).toHaveLength(6)
     const [v1, alsoV1, v2, , , v3] = edges
     expect(alsoV1).toBe(v1)
     expect(new Set([v1, v2, v3]).size).toBe(3)
     expect(texts(".half.new")).toEqual(["Orders v2", "Orders v2"])
+    expect(texts(".piece.apart")).toEqual([
+      "Orders v2answers v1",
+      "Orders v2answers v3"
+    ])
+    const [check, cross] = ["M2 7.5l3.5 3.5L12 3.5", "M3 3l8 8M11 3l-8 8"]
+    const icons = (verdict: string) =>
+      all(`.verdict.${verdict} path`).map((el) => el.getAttribute("d"))
+    expect(icons("good")).toEqual([check ?? ""])
+    expect(icons("bad")).toEqual([cross ?? "", cross ?? ""])
     expect(description).toContain(
       "Client: Orders v2. Server: answers v1. The two don’t fit."
     )
@@ -256,6 +265,10 @@ describe("figures", () => {
     expect(share(".ticks code", "--at")).toEqual([25, 50])
     expect(share(".span", "--from")).toEqual([0, 32.083])
     expect(share(".span", "--to")).toEqual([32.083, 100])
+    // The scale is a piece of the day, so the first span comes from before it and the last one goes on after it.
+    expect(texts(".span.opens")).toEqual(["v1"])
+    expect(texts(".span.meets-next")).toEqual(["v1"])
+    expect(texts(".span.runs-on")).toEqual(["v2"])
     expect(description).toContain("v2 (marked) from 10:17 to 13:00")
     expect(description).toContain("Shaded, 10:17 to 12:00: 1 h 43 min.")
   })
@@ -266,6 +279,60 @@ describe("figures", () => {
     expect(texts(".ticks code")).toEqual(["0", "1,000 ms"])
     expect(texts(".beside")).toEqual(["a long answer"])
     expect(all(".span")[0]?.textContent).toBe("")
+  })
+
+  test("a label that would stand on the line starts after it", async () => {
+    const { share } = await draw({
+      ...requests,
+      to: 1000,
+      ticks: [],
+      moment: { at: 400, text: "error" },
+      panels: [
+        {
+          label: "Now",
+          lanes: [
+            {
+              name: "Stock",
+              spans: [{ from: 200, to: 900, text: "keeps running" }]
+            }
+          ]
+        }
+      ]
+    })
+    // The line stands 200 ms into a span of 700 ms.
+    expect(share(".span", "--label")).toEqual([28.571])
+  })
+
+  test("ticks without room keep their mark and lose their number", async () => {
+    const { texts, all } = await draw({
+      ...requests,
+      unit: "bytes",
+      to: 10_000,
+      ticks: [0, 2000, 4000, 6000, 8000, 10_000]
+    })
+    expect(texts(".ticks code")).toEqual([
+      "0",
+      "2,000",
+      "4,000",
+      "6,000",
+      "10,000 bytes"
+    ])
+    expect(all(".ticks i")).toHaveLength(6)
+  })
+
+  test("a label without room in or beside its span stands below it", async () => {
+    const spans = [
+      { from: 0, to: 900, text: "main work" },
+      { from: 940, to: 1000, text: "cleanup handler" }
+    ]
+    const { texts, share } = await draw({
+      ...requests,
+      to: 1000,
+      panels: [{ label: "Now", lanes: [{ name: "Stock", spans }] }]
+    })
+    expect(texts(".span")).toEqual(["main work", ""])
+    expect(texts(".under > *")).toEqual(["cleanup handler"])
+    expect(share(".under > *", "--at")).toEqual([97])
   })
 
   test("a gap of no length says so", async () => {
@@ -302,7 +369,7 @@ describe("figures", () => {
     )
   })
 
-  test("a value moves past the limit line when its bar is too short to hold it", async () => {
+  test("a value stays at the end of its bar when the bar is too short to hold it", async () => {
     const { texts, share } = await draw({
       ...amounts,
       rows: [
@@ -312,7 +379,7 @@ describe("figures", () => {
       limit: { value: 100, text: "warns above" }
     })
     expect(texts(".beside")).toEqual(["80 bytes", "1,000 bytes"])
-    expect(share(".beside", "--at")).toEqual([10, 100])
+    expect(share(".beside", "--at")).toEqual([8, 100])
   })
 
   test("Layers keeps its order and names what passes between two of them", async () => {
@@ -441,6 +508,11 @@ describe("input that a page can't show", () => {
       "End the gap after it starts."
     ],
     [
+      "a scale without an end",
+      page({ ...requests, from: -1e308, to: 1e308 }),
+      "Use a finite range."
+    ],
+    [
       "amounts that are all zero",
       page({
         ...amounts,
@@ -525,7 +597,12 @@ describe("input that a page can't show", () => {
     [
       "a date that isn't one",
       page(steps(1), { source: { ...source(10), date: "2026-13-01" } }),
-      "Write the date as YYYY-MM-DD."
+      "Write a real date as YYYY-MM-DD."
+    ],
+    [
+      "a day that the month doesn't have",
+      page(steps(1), { source: { ...source(10), date: "2026-02-31" } }),
+      "Write a real date as YYYY-MM-DD."
     ],
     ["an unknown field", page(steps(1), { subtitle: "No" }), "subtitle"]
   ]
@@ -533,6 +610,35 @@ describe("input that a page can't show", () => {
   test.each(cases)("%s", async (_, input, message) => {
     const error = await failure(input)
     expect(error._tag).toBe("SpecDecodeError")
+    expect(error.message).toContain(message)
+  })
+})
+
+describe("words without room", () => {
+  const crowded = ["DNS", "TLS", "Waiting for response"].map((text, index) => ({
+    from: [0, 15, 30][index] ?? 0,
+    to: [15, 30, 1000][index] ?? 0,
+    text
+  }))
+  test.each([
+    [
+      "short spans that follow each other",
+      {
+        ...requests,
+        to: 1000,
+        ticks: [],
+        panels: [{ label: "Now", lanes: [{ name: "Stock", spans: crowded }] }]
+      },
+      'The figure under "Release": "TLS" has no room near its span on a phone.'
+    ],
+    [
+      "an amount that leaves no room for its bar",
+      { ...amounts, unit: "milliseconds per request" },
+      "is too long to stand beside a bar"
+    ]
+  ])("%s", async (_, figure, message) => {
+    const error = await failure(page(figure))
+    expect(error._tag).toBe("CompileError")
     expect(error.message).toContain(message)
   })
 })

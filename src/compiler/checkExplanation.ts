@@ -49,11 +49,47 @@ export const checkExplanation = (page: Element): ReadonlyArray<string> => {
       for (const b of all.slice(i + 1))
         if (a.lines.some((one) => b.lines.some((two) => meets(one, two, 2))))
           report(`overlapping labels "${a.text}" and "${b.text}"`)
+    // A label with a background of its own breaks the line behind it.
+    const breaksLine = (owner: Element) =>
+      owner.hasAttribute("data-ev-over") &&
+      getComputedStyle(owner).backgroundColor !== "rgba(0, 0, 0, 0)"
     for (const rule of figure.querySelectorAll("[data-ev-rule]")) {
       const box = rule.getBoundingClientRect()
-      for (const { text, lines } of all)
-        if (lines.some((one) => meets(one, box, 0)))
+      for (const [owner, { text, lines }] of labels)
+        if (!breaksLine(owner) && lines.some((one) => meets(one, box, 0)))
           report(`a line crosses the label "${text}"`)
+    }
+
+    for (const path of figure.querySelectorAll("path[data-ev-measure]")) {
+      const screen = path.closest("svg")?.getScreenCTM()
+      if (!screen) continue
+      const box = path.getBoundingClientRect()
+      for (const edge of ["left", "right"] as const) {
+        const expected = path.getAttribute(`data-ev-${edge}`)
+        const drawn = (box[edge] - screen.e) / screen.a
+        if (expected !== null && Math.abs(drawn - Number(expected)) > 0.05)
+          report(
+            `the ${edge} edge of "${path.getAttribute("data-ev-measure") ?? ""}" is drawn at ${drawn.toFixed(1)} and belongs at ${Number(expected).toFixed(1)}`
+          )
+      }
+    }
+
+    // The right half of a pair is drawn over the left one, so text that leaves its half can vanish without overlapping.
+    for (const half of figure.querySelectorAll(".half")) {
+      const { left, right, top, bottom } = half.getBoundingClientRect()
+      const { paddingLeft, paddingRight } = getComputedStyle(half)
+      for (const [owner, { text, lines }] of labels)
+        if (
+          half.contains(owner) &&
+          lines.some(
+            (one) =>
+              one.left < left + parseFloat(paddingLeft) - 1 ||
+              one.right > right - parseFloat(paddingRight) + 1 ||
+              one.top < top ||
+              one.bottom > bottom
+          )
+        )
+          report(`"${text}" leaves its half`)
     }
   }
   return issues

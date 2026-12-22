@@ -37,6 +37,8 @@ export const richText = <M>(h: Html.H<M>, text: string) =>
 
 /** `check --browser` reports two labels of one figure that overlap, and a label that a rule crosses. */
 const LABEL = { "data-ev-label": "" }
+/** A label that may stand on a rule. Its background breaks the rule behind it. */
+const OVER = { ...LABEL, "data-ev-over": "" }
 const RULE = { "data-ev-rule": "" }
 
 const percent = (value: number) => `${String(Number(value.toFixed(3)))}%`
@@ -46,28 +48,45 @@ const picture = <M>(h: Html.H<M>, description: string) =>
 
 /* ---------- FIT ---------- */
 
+/** Each edge stands in the first 51 px of a half. Below it, the edge goes straight down as far as the text needs. */
 const EDGES = [
-  "V13 H18 A8 8 0 0 1 18 29 H7",
+  "V13 H18 A8 8 0 0 1 18 29 H7 V51",
   "V31 L24 36 V46 L7 51",
-  "V22 H24 V38 H7"
+  "V22 H24 V38 H7 V51"
 ]
 
 const halfShape = <M>(h: Html.H<M>, side: "left" | "right", edge: string) => {
   const hidden = { "aria-hidden": "true" } as const
   const box = (x: string, inset: string) =>
-    h.svg.attrs({ ...hidden, x, width: "100%", height: "60" }).children(
+    h.svg.attrs({ ...hidden, x, width: "100%", height: "100%" }).children(
       h.rect.attrs({
         x: inset,
         y: ".5",
         width: "100%",
-        height: "59",
         rx: "8"
       })
     )
-  const cut = (end: string) => [
-    h.path.class("f").attrs({ d: `M${end} .5 H7 ${edge} V59.5 H${end} Z` }),
-    h.path.class("s").attrs({ d: `M${end} .5 H7 ${edge} V59.5 H${end}` })
-  ]
+  const cut = (end: number) => {
+    const middle = String((end + 7) / 2)
+    const down = { y1: "51", y2: "100%" }
+    return [
+      h.path
+        .class("f")
+        .attrs({ d: `M${String(end)} .5 H7 ${edge} H${String(end)} Z` }),
+      h.line.class("f").attrs({
+        ...down,
+        x1: middle,
+        x2: middle,
+        "stroke-width": String(Math.abs(end - 7))
+      }),
+      h.path.class("s").attrs({ d: `M${String(end)} .5 H7 ${edge}` }),
+      h.line.class("s").attrs({ ...down, x1: "7", x2: "7" }),
+      h.svg
+        .class("edge")
+        .attrs({ ...hidden, y: "100%" })
+        .children(h.path.class("s").attrs({ d: `M7 -1 V-.5 H${String(end)}` }))
+    ] as const
+  }
   return h.svg
     .class("shape")
     .attrs(hidden)
@@ -79,10 +98,10 @@ const halfShape = <M>(h: Html.H<M>, side: "left" | "right", edge: string) => {
               .class("edge")
               .attrs({ ...hidden, x: "100%" })
               .children(
-                h.g.attr("transform", "translate(-27)").children(...cut("-3"))
+                h.g.attr("transform", "translate(-27)").children(...cut(-3))
               )
           ]
-        : [box("27", "-27.5"), ...cut("28")])
+        : [box("27", "-27.5"), ...cut(28)])
     )
 }
 
@@ -204,30 +223,20 @@ const line = <M>(h: Html.H<M>, { at }: PlacedLine) =>
 const centred = <M>(h: Html.H<M>, { at, text }: PlacedText) =>
   h.code
     .class("centred")
-    .attrs(LABEL)
+    .attrs(OVER)
     .style({ "--at": percent(at), "--chars": String(text.length) })
     .children(text)
 
-const name = <M>(
-  h: Html.H<M>,
-  options: {
-    readonly name: string
-    readonly note?: string | undefined
-    readonly line: PlacedLine | undefined
-    readonly meetsLine: boolean
-  }
-) =>
-  h.div
-    .class("name", options.meetsLine && "beyond")
-    .style(options.line ? { "--at": percent(options.line.at) } : {})
-    .children(
-      h.span.attrs(LABEL).children(...richText(h, options.name)),
-      options.note !== undefined &&
-        h.span
-          .class("second")
-          .attrs(LABEL)
-          .children(...richText(h, options.note))
-    )
+/** On a phone, a name stands above its lane, where the line passes. */
+const name = <M>(h: Html.H<M>, text: string, note?: string) =>
+  h.div.class("name").children(
+    h.span.attrs(OVER).children(...richText(h, text)),
+    note !== undefined &&
+      h.span
+        .class("second")
+        .attrs(OVER)
+        .children(...richText(h, note))
+  )
 
 const renderSpan = <M>(h: Html.H<M>, span: TimelineSpan) => {
   const { label } = span
@@ -246,10 +255,11 @@ const renderSpan = <M>(h: Html.H<M>, span: TimelineSpan) => {
     .style({
       "--from": percent(span.from),
       "--to": percent(span.to),
-      "--label": percent(label.at - span.from)
+      "--label": percent(((label.at - span.from) / (span.to - span.from)) * 100)
     })
-  return label.inside
-    ? [bar.children(text)]
+  if (label.place === "inside") return [bar.children(text)]
+  return label.place === "under"
+    ? [bar]
     : [
         bar,
         h.div
@@ -257,6 +267,25 @@ const renderSpan = <M>(h: Html.H<M>, span: TimelineSpan) => {
           .style({ "--at": percent(label.at) })
           .children(text)
       ]
+}
+
+/** The labels that have no room in their lane or beside a span stand below it. */
+const labelsUnder = <M>(h: Html.H<M>, spans: ReadonlyArray<TimelineSpan>) => {
+  const labels = spans.flatMap(({ label, text }) =>
+    label.place === "under"
+      ? [
+          h.span
+            .attrs(OVER)
+            .style({
+              "--at": percent(label.at),
+              "--wide": `${String(label.width.page)}px`,
+              "--narrow": `${String(label.width.phone)}px`
+            })
+            .children(...richText(h, text))
+        ]
+      : []
+  )
+  return labels.length > 0 && h.div.class("under").children(...labels)
 }
 
 const renderTimeline = <M>(h: Html.H<M>, figure: TimelineFigure) => {
@@ -275,18 +304,14 @@ const renderTimeline = <M>(h: Html.H<M>, figure: TimelineFigure) => {
                 h.div
                   .class("ticks")
                   .children(
-                    ...ticks.flatMap((tick) => [
-                      centred(h, tick),
-                      h.i.style({ "--at": percent(tick.at) })
+                    ...ticks.flatMap(({ at, text }) => [
+                      text !== undefined && centred(h, { at, text }),
+                      h.i.style({ "--at": percent(at) })
                     ])
                   ),
-              ...lanes.map(({ name: lane, nameMeetsLine, spans }) =>
+              ...lanes.map(({ name: lane, spans }) =>
                 h.div.class("row").children(
-                  name(h, {
-                    name: lane,
-                    line: moment,
-                    meetsLine: nameMeetsLine
-                  }),
+                  name(h, lane),
                   h.div.class("lane").children(
                     gap &&
                       h.i.class("zone").style({
@@ -294,7 +319,8 @@ const renderTimeline = <M>(h: Html.H<M>, figure: TimelineFigure) => {
                         "--to": percent(gap.to)
                       }),
                     ...spans.flatMap((span) => renderSpan(h, span))
-                  )
+                  ),
+                  labelsUnder(h, spans)
                 )
               ),
               moment && line(h, moment)
@@ -321,26 +347,20 @@ const renderAmounts = <M>(h: Html.H<M>, figure: AmountsFigure) => {
       h.div.class("rows").children(
         ...rows.map((row) =>
           h.div.class("row").children(
-            name(h, {
-              name: row.label,
-              note: row.note,
-              line: limit,
-              meetsLine: row.nameMeetsLine
-            }),
+            name(h, row.label, row.note),
             h.div.class("lane").children(
               row.width > 0 &&
                 h.div
                   .class("bar", row.mark && "new")
                   .style({ "--to": percent(row.width) })
                   .children(
-                    row.place === "inside" &&
-                      h.code.attrs(LABEL).children(row.text)
+                    row.inside && h.code.attrs(LABEL).children(row.text)
                   ),
-              row.place !== "inside" &&
+              !row.inside &&
                 h.div
                   .class("beside", "right")
-                  .style({ "--at": percent(row.textAt) })
-                  .children(h.code.attrs(LABEL).children(row.text))
+                  .style({ "--at": percent(row.width) })
+                  .children(h.code.attrs(OVER).children(row.text))
             )
           )
         ),
@@ -411,7 +431,7 @@ const renderDrawings = <M>(h: Html.H<M>, { height, frames }: DrawingFigure) =>
           .class("drawing")
           .children(
             h.h3.attrs(LABEL).children(...richText(h, label)),
-            renderDrawing(h, drawing, height)
+            renderDrawing(h, drawing, height, true)
           )
       )
     )

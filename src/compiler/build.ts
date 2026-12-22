@@ -8,6 +8,7 @@ import {
   overAllowance,
   plainText
 } from "../core/explanation.js"
+import { withoutRoom } from "../core/explanationFigures.js"
 import { CompileError, SpecDecodeError } from "../errors.js"
 import { illustrate, ModelInputSchema } from "../models/index.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
@@ -175,6 +176,13 @@ const compileExplanation = Effect.fnUntraced(function* (
         "An explanation carries its own title. Change it in the input and omit --title."
     })
   const explanation = yield* decodeExplanation(input)
+  for (const { heading, figure } of explanation.sections) {
+    const problem = figure && withoutRoom(figure)
+    if (problem !== undefined)
+      return yield* new CompileError({
+        message: `The figure under "${heading}": ${problem}`
+      })
+  }
   const page = yield* HtmlServer.renderToHtml(ExplanationPage, {
     explanation: yield* embedImages(explanation, options.baseDir)
   })

@@ -1,3 +1,4 @@
+import { Predicate } from "effect"
 import { instantValue } from "../schema/explanation.js"
 import type { ExplanationFigure, Instant } from "../schema/explanation.js"
 import {
@@ -25,19 +26,23 @@ export type DrawingFigure = FigureOf<"Drawing">
 const PHONE = 328
 const PAGE = 664
 
-/** Geist Mono advances exactly 0.6 em. The value for Geist is a cautious average. */
-const ADVANCE = { code: 0.6, text: 0.52 }
+/** Geist Mono advances exactly 0.6 em. The values for Geist are cautious averages. */
+const ADVANCE = { code: 0.6, text: 0.52, capital: 0.7 }
 
 const widthOf = (text: string, size: "phone" | "page" = "phone"): number =>
-  textParts(text).reduce(
-    (width, part) =>
+  textParts(text).reduce((width, part) => {
+    if (part.code)
+      return (
+        width + part.text.length * ADVANCE.code * (size === "phone" ? 13 : 14)
+      )
+    const capitals = part.text.match(/\p{Lu}/gu)?.length ?? 0
+    const others = part.text.length - capitals
+    return (
       width +
-      part.text.length *
-        (part.code
-          ? ADVANCE.code * (size === "phone" ? 13 : 14)
-          : ADVANCE.text * (size === "phone" ? 14 : 15)),
-    0
-  )
+      (capitals * ADVANCE.capital + others * ADVANCE.text) *
+        (size === "phone" ? 14 : 15)
+    )
+  }, 0)
 
 /** The column of names at the left, wide enough for the longest one up to a limit. */
 const namesWidth = (names: ReadonlyArray<string>): number =>
@@ -47,6 +52,9 @@ const namesWidth = (names: ReadonlyArray<string>): number =>
       Math.max(112, ...names.map((name) => widthOf(name, "page") + 12))
     )
   )
+
+/** Between two texts, or a bar and its value. */
+const GAP = 10
 
 type Side = "left" | "right"
 
@@ -160,16 +168,43 @@ export interface TimelineSpan {
   readonly runsOn: boolean
   /** The next span begins where this one ends. */
   readonly meetsNext: boolean
-  /** The label stands to the right or left of `at`, inside the span or beside it. */
-  readonly label: {
-    readonly inside: boolean
-    readonly at: number
-    readonly side: Side
-  }
+  /** Inside the span or beside it, to the right or left of `at`. Without room for either, centred on `at` below the lane. */
+  readonly label:
+    | { readonly place: "inside"; readonly at: number }
+    | {
+        readonly place: "beside"
+        readonly at: number
+        readonly side: Side
+      }
+    | {
+        readonly place: "under"
+        readonly at: number
+        readonly width: { readonly phone: number; readonly page: number }
+        /** The label before it stands in the way. */
+        readonly blocked: boolean
+      }
 }
 
 export interface PlacedLine extends PlacedText {
   readonly side: Side
+}
+
+/** Keeps the last text, and before it each one that has room on a phone. The mark of a tick stays without its text. */
+const layoutTicks = (
+  ticks: ReadonlyArray<PlacedText>
+): ReadonlyArray<Partial<PlacedText> & Pick<PlacedText, "at">> => {
+  let free = Number.POSITIVE_INFINITY
+  return [...ticks]
+    .reverse()
+    .map(({ at, text }) => {
+      const width = text.length * ADVANCE.code * 13
+      const centre = (at / 100) * PHONE
+      const left = Math.min(Math.max(0, centre - width / 2), PHONE - width)
+      if (left + width + GAP > free) return { at }
+      free = left
+      return { at, text }
+    })
+    .reverse()
 }
 
 export const layoutTimeline = (figure: TimelineFigure) => {
@@ -178,7 +213,7 @@ export const layoutTimeline = (figure: TimelineFigure) => {
   const range = instantValue(unit, figure.to) - start
   const place = (at: Instant) =>
     ((instantValue(unit, at) - start) / range) * 100
-  const px = (share: number) => (share / 100) * PHONE
+  const share = (px: number) => (px / PHONE) * 100
   const line = moment ? place(moment.at) : undefined
   // A scale that starts at zero starts with the thing itself. Any other one shows a piece of a longer time.
   const isPiece = unit === "clock" || start !== 0
@@ -189,34 +224,42 @@ export const layoutTimeline = (figure: TimelineFigure) => {
 
   const layoutSpans = (
     spans: TimelineFigure["panels"][number]["lanes"][number]["spans"]
-  ): ReadonlyArray<TimelineSpan> =>
-    spans.map((span, index) => {
+  ): ReadonlyArray<TimelineSpan> => {
+    // How far the spans and labels before this one reach, in the lane and below it.
+    let taken = 0
+    let takenBelow = 0
+    return spans.map((span, index) => {
       const from = place(span.from)
       const to = place(span.to)
       const next = spans[index + 1]
       const nextFrom = next ? place(next.from) : 100
-      const previous = spans[index - 1]
-      const previousTo = previous ? place(previous.to) : 0
-      const needed = widthOf(span.text) + 12
+      const needed = share(widthOf(span.text) + 12)
       const cut = (low: number, high: number) =>
         line !== undefined && line > low && line < high
 
-      const besideStart = !cut(from, from + (needed / PHONE) * 100)
       const label = ((): TimelineSpan["label"] => {
-        if (besideStart && px(to - from) >= needed)
-          return { inside: true, at: from, side: "right" }
-        if (line !== undefined && cut(from, to) && px(to - line) >= needed)
-          return { inside: true, at: line, side: "right" }
+        if (to - from >= needed && !cut(from, from + needed))
+          return { place: "inside", at: from }
+        if (line !== undefined && cut(from, to) && to - line >= needed)
+          return { place: "inside", at: line }
         const roomAfter = cut(to, nextFrom) ? (line ?? nextFrom) : nextFrom
-        if (px(roomAfter - to) >= needed)
-          return { inside: false, at: to, side: "right" }
-        const roomBefore = cut(previousTo, from)
-          ? (line ?? previousTo)
-          : previousTo
-        if (px(from - roomBefore) >= needed)
-          return { inside: false, at: from, side: "left" }
-        return { inside: true, at: from, side: "right" }
+        if (roomAfter - to >= needed)
+          return { place: "beside", at: to, side: "right" }
+        const roomBefore = cut(taken, from) ? (line ?? taken) : taken
+        if (from - roomBefore >= needed)
+          return { place: "beside", at: from, side: "left" }
+        const at = (from + to) / 2
+        const width = {
+          phone: Math.ceil(widthOf(span.text)) + 4,
+          page: Math.ceil(widthOf(span.text, "page")) + 4
+        }
+        const low = Math.min(Math.max(0, at - needed / 2), 100 - needed)
+        const blocked = low < takenBelow
+        takenBelow = low + needed
+        return { place: "under", at, width, blocked }
       })()
+      taken =
+        label.place === "beside" && label.side === "right" ? to + needed : to
 
       return {
         from,
@@ -229,19 +272,22 @@ export const layoutTimeline = (figure: TimelineFigure) => {
         label
       }
     })
+  }
 
   return {
     names: namesWidth(
       figure.panels.flatMap(({ lanes }) => lanes.map(({ name }) => name))
     ),
-    // Only the last number carries the unit, so that the others have room.
-    ticks: figure.ticks.map((tick, index) => ({
-      at: place(tick),
-      text:
-        typeof tick === "number" && index < figure.ticks.length - 1
-          ? formatNumber(tick)
-          : formatInstant(unit, tick)
-    })),
+    ticks: layoutTicks(
+      // Only the last number carries the unit, so that the others have room.
+      figure.ticks.map((tick, index) => ({
+        at: place(tick),
+        text:
+          typeof tick === "number" && index < figure.ticks.length - 1
+            ? formatNumber(tick)
+            : formatInstant(unit, tick)
+      }))
+    ),
     moment:
       line === undefined
         ? undefined
@@ -254,8 +300,6 @@ export const layoutTimeline = (figure: TimelineFigure) => {
       label,
       lanes: lanes.map(({ name, spans }) => ({
         name,
-        // On a phone the name stands above the lane, where the line passes.
-        nameMeetsLine: line !== undefined && px(line) < widthOf(name) + 8,
         spans: layoutSpans(spans)
       })),
       gap: gap && {
@@ -297,7 +341,8 @@ export const describeTimeline = ({
 
 /* ---------- AMOUNTS ---------- */
 
-const GAP = 10
+/** The longest amount that leaves a bar about half of a phone. */
+const LONGEST_AMOUNT = 22
 
 export const layoutAmounts = ({ unit, rows, limit }: AmountsFigure) => {
   const largest = Math.max(limit?.value ?? 0, ...rows.map(({ value }) => value))
@@ -332,24 +377,15 @@ export const layoutAmounts = ({ unit, rows, limit }: AmountsFigure) => {
           width <= line &&
           ((line - width) / 100) * room < needed
       )
-      // A value that would stand on the limit line moves into its bar, or past the line when the bar is short.
-      const place: "end" | "inside" | "past" =
-        !crossed || line === undefined
-          ? "end"
-          : (width / 100) * phone >= needed + GAP
-            ? "inside"
-            : "past"
+      // A value that would stand on the limit line moves into its bar. When the bar is too short, it breaks the line.
+      const inside = crossed && (width / 100) * phone >= needed + GAP
       return {
         label,
         note,
         text,
         width,
         mark: mark === true,
-        place,
-        textAt: place === "past" ? (line ?? width) : width,
-        nameMeetsLine:
-          line !== undefined &&
-          (line / 100) * phone < widthOf(`${label} ${note ?? ""}`) + 8
+        inside
       }
     })
   }
@@ -378,6 +414,28 @@ export const describeAmounts = ({ unit, rows, limit }: AmountsFigure): string =>
 
 export const layersNamesWidth = ({ layers }: LayersFigure): number =>
   namesWidth(layers.map(({ name }) => name))
+
+/* ---------- ROOM ---------- */
+
+/** Says which words of a figure have no place, or nothing when all of them do. */
+export const withoutRoom = (figure: ExplanationFigure): string | undefined => {
+  if (Predicate.isTagged(figure, "Amounts")) {
+    const { unit, rows } = figure
+    const long = rows
+      .map(({ value }) => formatAmount(value, unit))
+      .find((text) => text.length > LONGEST_AMOUNT)
+    return long === undefined
+      ? undefined
+      : `"${long}" is too long to stand beside a bar. Use a shorter unit, or a larger one.`
+  }
+  if (!Predicate.isTagged(figure, "Timeline")) return undefined
+  const blocked = layoutTimeline(figure)
+    .panels.flatMap(({ lanes }) => lanes.flatMap(({ spans }) => spans))
+    .find(({ label }) => label.place === "under" && label.blocked)
+  return blocked === undefined
+    ? undefined
+    : `"${blocked.text}" has no room near its span on a phone. Shorten the labels, join two spans or leave one out.`
+}
 
 export const describeLayers = ({ layers }: LayersFigure): string =>
   sentence([
