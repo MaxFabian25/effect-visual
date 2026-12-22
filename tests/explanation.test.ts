@@ -235,6 +235,14 @@ describe("figures", () => {
   test("Steps puts the stop line after the step it names", async () => {
     const { texts, share, all, description } = await draw(steps(1))
     expect(share(".stop", "--at")).toEqual([25])
+    // Its text stands to the left of the line, or to the right when it is too long for that.
+    expect(texts(".stop.left")).toEqual(["waits"])
+    const [row] = steps(1).rows
+    const long = { after: 1, text: "waits for the other half" }
+    const rows = [{ label: "Now", steps: row?.steps ?? [], stop: long }]
+    expect(
+      (await draw(StepsFigureSchema.make({ rows }))).texts(".stop.right")
+    ).toEqual([long.text])
     expect(texts(".step.skipped")).toEqual(["Step 2", "Step 3", "Step 4"])
     expect(all(".stack")).toHaveLength(0)
     expect(description).toBe(
