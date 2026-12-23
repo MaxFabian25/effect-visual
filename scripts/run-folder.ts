@@ -20,18 +20,23 @@ const makeFolder = () => {
   }
 }
 
-const start = () => {
+const start = async () => {
   const folder = makeFolder()
   process.env.TMPDIR = folder
   process.env.AGENT_BROWSER_SOCKET_DIR = join(folder, SOCKETS)
   const cleaner = Bun.spawn([process.execPath, import.meta.path, folder], {
     // The pipe closes when this program ends, however it ends.
     stdin: "pipe",
-    stdout: "ignore",
+    stdout: "pipe",
     stderr: "ignore",
     env: process.env,
     detached: true
   })
+  // A service manager stops both programs when a short run ends, so wait until the cleaner ignores that signal.
+  const ready = cleaner.stdout.getReader()
+  await ready.read()
+  // An open pipe would keep this program from ending.
+  await ready.cancel()
   cleaner.unref()
   return cleaner
 }
@@ -46,6 +51,7 @@ const clean = async (folder: string) => {
   // A service manager sends the stop signal to this process too, but its work only starts then.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => undefined)
+  process.stdout.write("ready")
   await Bun.stdin.text()
   // A browser that was just starting makes the folder again, so look until it stays away.
   for (let round = 0; round < 10 && existsSync(folder); round++) {
@@ -63,4 +69,4 @@ const clean = async (folder: string) => {
 const [folder] = process.argv.slice(2)
 /** Exported so that it is never garbage collected, which would close the pipe too early. */
 export const cleaner =
-  import.meta.main && folder !== undefined ? await clean(folder) : start()
+  import.meta.main && folder !== undefined ? await clean(folder) : await start()

@@ -92,6 +92,24 @@ test(
   60_000
 )
 
+test("a stop signal right after the start leaves no temporary folder", async () => {
+  const run = Bun.spawnSync(
+    [
+      process.execPath,
+      "-e",
+      `const { cleaner } = await import(${JSON.stringify(RUN_FOLDER)})
+     cleaner.kill("SIGTERM")
+     console.log(process.env.TMPDIR)`
+    ],
+    { timeout: 20_000 }
+  )
+  expect(run.exitCode).toBe(0)
+  const folder = run.stdout.toString().trim()
+  expect(folder).toStartWith("/tmp/ev-run-")
+  await until(() => !existsSync(folder))
+  expect(existsSync(folder)).toBe(false)
+}, 60_000)
+
 test.skipIf(Bun.which("agent-browser") === null)(
   "a test run that is killed takes its open browser with it",
   async () => {
@@ -100,9 +118,10 @@ test.skipIf(Bun.which("agent-browser") === null)(
        const { checkBrowserHtml } = await import(${JSON.stringify(CHECK)})
        void Effect.runPromise(checkBrowserHtml(${JSON.stringify(PAGE)}))
        const sockets = process.env.AGENT_BROWSER_SOCKET_DIR
-       const pids = () => Array.from(new Bun.Glob("*.pid").scanSync(sockets))
-       while (!existsSync(sockets) || pids().length === 0) await Bun.sleep(20)
-       await Bun.write(join(import.meta.dir, "pid"), Bun.file(join(sockets, pids()[0])))
+       const find = (pattern, cwd) => Array.from(new Bun.Glob(pattern).scanSync(cwd))
+       // Chrome writes this file once it is open.
+       while (find("agent-browser-chrome-*/DevToolsActivePort", tmpdir()).length === 0) await Bun.sleep(20)
+       await Bun.write(join(import.meta.dir, "pid"), Bun.file(join(sockets, find("*.pid", sockets)[0])))
        ${KILL}`,
       "SIGKILL"
     )
