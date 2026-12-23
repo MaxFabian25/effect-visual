@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import { readdirSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 const until = async (done: () => boolean) => {
   const end = Date.now() + 20_000
@@ -37,11 +37,13 @@ const leavesNothing = async (last: string, ending: string) => {
     env: { ...process.env, TMPDIR: system }
   })
   expect(String(run.exitCode ?? run.signalCode)).toBe(ending)
-  expect(await Bun.file(made).text()).toStartWith(system)
+  const folder = dirname(await Bun.file(made).text())
+  expect(folder).toStartWith("/tmp/ev-run-")
 
-  await until(() => readdirSync(system).length === 0)
+  await until(() => !existsSync(folder))
+  expect(existsSync(folder)).toBe(false)
   expect(readdirSync(system)).toEqual([])
-  return dir
+  return { dir, folder }
 }
 
 const runs = (pid: number) => {
@@ -75,7 +77,7 @@ test(
 test.skipIf(Bun.which("agent-browser") === null)(
   "a test run that is killed takes its open browser with it",
   async () => {
-    const dir = await leavesNothing(
+    const { dir, folder } = await leavesNothing(
       `const command = ["agent-browser", "--session", "ev-ending", "open", "data:text/html,open"]
        expect(Bun.spawnSync(command, { env: process.env }).exitCode).toBe(0)
        const pid = join(process.env.AGENT_BROWSER_SOCKET_DIR, "ev-ending.pid")
@@ -87,7 +89,7 @@ test.skipIf(Bun.which("agent-browser") === null)(
     expect(pid).toBeGreaterThan(1)
     await until(() => !runs(pid))
     expect(runs(pid)).toBe(false)
-    expect(readdirSync(join(dir, "system"))).toEqual([])
+    expect(existsSync(folder)).toBe(false)
   },
   60_000
 )

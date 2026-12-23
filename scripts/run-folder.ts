@@ -5,13 +5,13 @@
  */
 import { existsSync, mkdtempSync } from "node:fs"
 import { readdir, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
 import { join, parse } from "node:path"
 
 const SOCKETS = "browser"
 
 const start = () => {
-  const folder = mkdtempSync(join(tmpdir(), "ev-run-"))
+  // The system's own temporary folder can have a path that is too long for the sockets of a browser.
+  const folder = mkdtempSync("/tmp/ev-run-")
   process.env.TMPDIR = folder
   process.env.AGENT_BROWSER_SOCKET_DIR = join(folder, SOCKETS)
   const cleaner = Bun.spawn([process.execPath, import.meta.path, folder], {
