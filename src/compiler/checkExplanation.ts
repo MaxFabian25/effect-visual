@@ -14,6 +14,10 @@ export const checkExplanation = (page: Element): ReadonlyArray<string> => {
   if (figures.length === 0) issues.push("Explanation: the page has no figure")
 
   for (const [index, figure] of figures.entries()) {
+    const report = (what: string) =>
+      issues.push(
+        `Figure ${String(index + 1)} (${figure.getAttribute("data-ev-figure") ?? ""}): ${what}`
+      )
     const labels = new Map<Element, { text: string; lines: Array<DOMRect> }>()
     const texts = document.createTreeWalker(figure, NodeFilter.SHOW_TEXT)
     while (texts.nextNode()) {
@@ -32,6 +36,20 @@ export const checkExplanation = (page: Element): ReadonlyArray<string> => {
           : range.getClientRects())
       )
       labels.set(owner, label)
+
+      // Code may break inside a name, and any other word stays whole. The text of a drawing never wraps.
+      if (parent.closest("code, .output, svg")) continue
+      for (const { 0: word, index: start } of (node.textContent ?? "").matchAll(
+        /\p{Script=Latin}+/gu
+      )) {
+        range.setStart(node, start)
+        range.setEnd(node, start + word.length)
+        const tops = [...range.getClientRects()].map(({ top }) => top)
+        if (Math.max(...tops) - Math.min(...tops) > 2)
+          report(
+            `the word "${word}" is cut in two. Use a shorter one, or put a name from the code in backticks`
+          )
+      }
     }
 
     // The box of a line of text is a little taller than its letters, and two labels side by side need a small gap.
@@ -40,10 +58,6 @@ export const checkExplanation = (page: Element): ReadonlyArray<string> => {
       b.left < a.right + gap &&
       a.top < b.bottom - 2 &&
       b.top < a.bottom - 2
-    const report = (what: string) =>
-      issues.push(
-        `Figure ${String(index + 1)} (${figure.getAttribute("data-ev-figure") ?? ""}): ${what}`
-      )
     const all = [...labels.values()]
     for (const [i, a] of all.entries())
       for (const b of all.slice(i + 1))

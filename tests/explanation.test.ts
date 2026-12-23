@@ -263,6 +263,17 @@ describe("figures", () => {
       ]
     })
     expect((await draw(long)).all(".stack")).toHaveLength(1)
+
+    const stacked = async (first: string) => {
+      const steps = [first, "Two", "Three", "Four"].map((text) => ({ text }))
+      const { all } = await draw(
+        StepsFigureSchema.make({ rows: [{ label: "Now", steps }] })
+      )
+      return all(".stack").length
+    }
+    // Together the two halves of the second word would be too wide, and it can break between them.
+    expect(await stacked("SUCCESS")).toBe(1)
+    expect(await stacked("server-rendered")).toBe(0)
   })
 
   test("Steps takes a word that breaks after its hyphen", async () => {
