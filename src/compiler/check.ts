@@ -451,6 +451,8 @@ const runAgentBrowser = (
   Effect.tryPromise({
     try: async (signal) => {
       const proc = Bun.spawn(["agent-browser", ...args], {
+        // Bun would pass the variables from before scripts/run-folder.ts set its own.
+        env: process.env,
         stdout: "pipe",
         stderr: "pipe"
       })

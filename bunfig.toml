@@ -6,6 +6,7 @@ bun = true
 
 [test]
 timeout = 30000
+preload = ["./scripts/run-folder.ts"]
 
 [fmt]
 flavor = "prettier"

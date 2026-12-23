@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises"
 import * as os from "node:os"
 import * as path from "node:path"
 import { Console, Effect, Schema } from "effect"
+import "./run-folder.js"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
 const EFFECT_TSGO_BIN = path.join(ROOT, "node_modules", ".bin", "effect-tsgo")
