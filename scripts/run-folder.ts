@@ -5,13 +5,23 @@
  */
 import { existsSync, mkdtempSync } from "node:fs"
 import { readdir, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join, parse } from "node:path"
 
 const SOCKETS = "browser"
 
+const makeFolder = () => {
+  try {
+    // The system's own temporary folder can have a path that is too long for the sockets of a browser.
+    return mkdtempSync("/tmp/ev-run-")
+  } catch {
+    // A sandbox can forbid writing to /tmp.
+    return mkdtempSync(join(tmpdir(), "ev-run-"))
+  }
+}
+
 const start = () => {
-  // The system's own temporary folder can have a path that is too long for the sockets of a browser.
-  const folder = mkdtempSync("/tmp/ev-run-")
+  const folder = makeFolder()
   process.env.TMPDIR = folder
   process.env.AGENT_BROWSER_SOCKET_DIR = join(folder, SOCKETS)
   const cleaner = Bun.spawn([process.execPath, import.meta.path, folder], {
@@ -33,6 +43,9 @@ const openSessions = async (folder: string) => {
 }
 
 const clean = async (folder: string) => {
+  // A service manager sends the stop signal to this process too, but its work only starts then.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(signal, () => undefined)
   await Bun.stdin.text()
   // A browser that was just starting makes the folder again, so look until it stays away.
   for (let round = 0; round < 10 && existsSync(folder); round++) {

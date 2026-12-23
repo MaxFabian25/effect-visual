@@ -54,6 +54,10 @@ const runs = (pid: number) => {
   }
 }
 
+const EFFECT = import.meta.resolve("effect")
+const CHECK = join(import.meta.dir, "../src/compiler/check.ts")
+const PAGE = join(import.meta.dir, "../README.md")
+const RUN_FOLDER = join(import.meta.dir, "../scripts/run-folder.ts")
 const KILL = "process.kill(process.pid, 'SIGKILL')"
 
 test(
@@ -74,14 +78,31 @@ test(
   60_000
 )
 
+test(
+  "a test run whose processes all get the stop signal leaves no temporary folder",
+  () =>
+    leavesNothing(
+      `const { cleaner } = await import(${JSON.stringify(RUN_FOLDER)})
+       cleaner.kill("SIGTERM")
+       await Bun.sleep(300)
+       process.kill(process.pid, "SIGTERM")
+       await Bun.sleep(20_000)`,
+      "SIGTERM"
+    ),
+  60_000
+)
+
 test.skipIf(Bun.which("agent-browser") === null)(
   "a test run that is killed takes its open browser with it",
   async () => {
     const { dir, folder } = await leavesNothing(
-      `const command = ["agent-browser", "--session", "ev-ending", "open", "data:text/html,open"]
-       expect(Bun.spawnSync(command, { env: process.env }).exitCode).toBe(0)
-       const pid = join(process.env.AGENT_BROWSER_SOCKET_DIR, "ev-ending.pid")
-       await Bun.write(join(import.meta.dir, "pid"), Bun.file(pid))
+      `const { Effect } = await import(${JSON.stringify(EFFECT)})
+       const { checkBrowserHtml } = await import(${JSON.stringify(CHECK)})
+       void Effect.runPromise(checkBrowserHtml(${JSON.stringify(PAGE)}))
+       const sockets = process.env.AGENT_BROWSER_SOCKET_DIR
+       const pids = () => Array.from(new Bun.Glob("*.pid").scanSync(sockets))
+       while (!existsSync(sockets) || pids().length === 0) await Bun.sleep(20)
+       await Bun.write(join(import.meta.dir, "pid"), Bun.file(join(sockets, pids()[0])))
        ${KILL}`,
       "SIGKILL"
     )
