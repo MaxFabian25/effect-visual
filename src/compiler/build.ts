@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import * as path from "node:path"
-import { Effect, Predicate, Schema } from "effect"
+import { Cause, Effect, Predicate, Schema } from "effect"
 import { HtmlServer } from "effect/ui/html"
 import {
   countWords,
@@ -188,7 +188,7 @@ const compileExplanation = Effect.fnUntraced(function* (
   })
   if (page.failures.length > 0)
     return yield* new CompileError({
-      message: `The explanation could not be drawn: ${page.failures.map(String).join("; ")}`
+      message: `The explanation could not be drawn: ${page.failures.map(({ cause }) => Cause.pretty(cause)).join("; ")}`
     })
 
   const linesOfCode = explanation.source.changed.core
