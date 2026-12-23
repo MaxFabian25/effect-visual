@@ -239,3 +239,5 @@ bun run verify
 ```
 
 Runs `typecheck`, `lint`, `format:check`, the Vitest tests (`bun run test`), `effect-doctor --strict .`, and the planted-error lint gate (`bun run verify:faults`).
+
+After a change to the figures of an explanation, also run `bun run test:random -- 1 10`. It fills 60 figures with random words and values, opens the pages in a browser and names every label that can't be read. Another first number gives other figures.
