@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Fills every kind of explanation figure with random words and values, and checks the pages in a browser.
+ * Fills the figures of an explanation with random words and values, and checks the pages in a browser. Each page has
+ * one figure of every kind except `Drawing`, whose shapes are free.
  * Run `bun run test:random -- SEED PAGES`. The same seed gives the same pages.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -18,11 +19,11 @@ import {
   TimelineFigureSchema,
   ViewsFigureSchema
 } from "../src/schema/explanation.js"
+import { withoutRoom } from "../src/core/explanationFigures.js"
 import type { ExplanationFigure } from "../src/schema/explanation.js"
 
-const FIGURES_PER_PAGE = 6
-/** About 3 inputs per page are refused. Many more mean that the schema or the compiler refuses good ones. */
-const MOST_REFUSED = 30
+/** Most kinds take one or two tries. A kind that takes this many is refused for a reason that has to be found. */
+const MOST_TRIES = 100
 /** A page of figures takes most of its time in the browser. */
 const BROWSERS = 2
 
@@ -182,8 +183,7 @@ const figuresFrom = (random: () => number) => {
       }))
     })
 
-  // A Timeline has the most labels that can meet.
-  return () => pick([timeline, timeline, amounts, steps, fit, layers, views])()
+  return { timeline, amounts, steps, fit, layers, views }
 }
 
 const page = (figures: ReadonlyArray<ExplanationFigure>) => ({
@@ -211,32 +211,46 @@ const main = Effect.fn("randomFigures")(function* (
   pages: number,
   folder: string
 ) {
-  const next = figuresFrom(generator(seed))
+  const kinds = Object.entries(figuresFrom(generator(seed)))
   const files: Array<string> = []
   let refused = 0
-  for (let index = 0; index < pages; index++) {
-    // The schema refuses some of these figures, and the compiler those whose words have no room.
-    const figures: Array<ExplanationFigure> = []
-    while (figures.length < FIGURES_PER_PAGE) {
-      const figure = yield* Effect.try({ try: next, catch: String }).pipe(
-        Effect.tap((made) => compileVisualDocument(page([made]))),
+
+  /** Tries until the schema takes a figure and its words have room. A figure that can’t be drawn has to fail later. */
+  const accepted = Effect.fnUntraced(function* (
+    kind: string,
+    make: () => ExplanationFigure
+  ) {
+    for (let tries = 0; tries < MOST_TRIES; tries++) {
+      const figure = yield* Effect.try({ try: make, catch: String }).pipe(
+        Effect.filterOrFail(
+          (made) => withoutRoom(made) === undefined,
+          () => "Its words have no room."
+        ),
         Effect.option
       )
-      if (Option.isSome(figure)) figures.push(figure.value)
-      else refused += 1
-      if (refused > MOST_REFUSED * pages) {
-        yield* Console.error("FAIL: almost every input is refused.")
-        return false
-      }
+      if (Option.isSome(figure)) return figure.value
+      refused += 1
     }
-    const file = join(folder, `random-${String(seed)}-${String(index)}`)
-    const { html } = yield* compileVisualDocument(page(figures))
-    yield* Effect.promise(() =>
-      Promise.all([
-        writeFile(`${file}.html`, html),
-        writeFile(`${file}.json`, JSON.stringify(page(figures), null, 2))
-      ])
+    return yield* Effect.fail(
+      `${String(MOST_TRIES)} figures of the kind "${kind}" were refused.`
     )
+  })
+
+  for (let index = 0; index < pages; index++) {
+    const input = page(
+      yield* Effect.forEach(kinds, ([kind, make]) => accepted(kind, make), {
+        concurrency: 1
+      })
+    )
+    const file = join(folder, `random-${String(seed)}-${String(index)}`)
+    // The input is saved first, so that it is there when the page can’t be drawn.
+    yield* Effect.promise(() =>
+      writeFile(`${file}.json`, JSON.stringify(input, null, 2))
+    )
+    const { html } = yield* compileVisualDocument(input).pipe(
+      Effect.mapError(({ message }) => `${file}.json: ${message}`)
+    )
+    yield* Effect.promise(() => writeFile(`${file}.html`, html))
     files.push(`${file}.html`)
   }
 
@@ -249,12 +263,15 @@ const main = Effect.fn("randomFigures")(function* (
     { concurrency: BROWSERS }
   )
   const broken = results.filter(({ issues }) => issues.length > 0)
-  for (const { file, issues } of broken)
-    yield* Console.error(`${file}\n  ${issues.join("\n  ")}`)
+  if (broken.length > 0)
+    return yield* Effect.fail(
+      broken
+        .map(({ file, issues }) => `${file}\n  ${issues.join("\n  ")}`)
+        .join("\n")
+    )
   yield* Console.log(
-    `${broken.length === 0 ? "PASS" : "FAIL"}: seed ${String(seed)}, ${String(pages * FIGURES_PER_PAGE)} figures, ${String(broken.length)} of ${String(pages)} pages with an issue, ${String(refused)} inputs refused.`
+    `PASS: seed ${String(seed)}, ${String(pages)} pages with ${String(kinds.length)} figures each, ${String(refused)} inputs refused.`
   )
-  return broken.length === 0
 })
 
 const [seed = 1, pages = 10] = process.argv.slice(2).map(Number)
@@ -263,8 +280,18 @@ if (!Number.isInteger(seed) || !Number.isInteger(pages) || pages < 1) {
   process.exitCode = 1
 } else {
   const folder = await mkdtemp(join(tmpdir(), "ev-random-"))
-  const passed = await Effect.runPromise(main(seed, pages, folder))
-  // A broken page and its input stay, so that somebody can open them.
-  if (passed) await rm(folder, { recursive: true, force: true })
-  process.exitCode = passed ? 0 : 1
+  process.exitCode = await Effect.runPromise(
+    main(seed, pages, folder).pipe(
+      // A failed run keeps its pages, so that somebody can open them.
+      Effect.andThen(
+        Effect.promise(() => rm(folder, { recursive: true, force: true }))
+      ),
+      Effect.as(0),
+      Effect.catch((problem) =>
+        Console.error(
+          `${problem}\nFAIL: seed ${String(seed)}. Its pages are in ${folder}`
+        ).pipe(Effect.as(1))
+      )
+    )
+  )
 }
