@@ -4,12 +4,13 @@
  * one figure of every kind except `Drawing`, whose shapes are free.
  * Run `bun run test:random -- SEED PAGES`. The same seed gives the same pages.
  */
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rename, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { Console, Effect, Option } from "effect"
 import { compileVisualDocument } from "../src/compiler/build.js"
 import { checkHtmlFile } from "../src/compiler/check.js"
+import "./run-folder.js"
 import {
   AmountsFigureSchema,
   BranchSourceSchema,
@@ -280,17 +281,20 @@ if (!Number.isInteger(seed) || !Number.isInteger(pages) || pages < 1) {
   process.exitCode = 1
 } else {
   const folder = await mkdtemp(join(tmpdir(), "ev-random-"))
+  const kept = join(dirname(tmpdir()), basename(folder))
   process.exitCode = await Effect.runPromise(
     main(seed, pages, folder).pipe(
-      // A failed run keeps its pages, so that somebody can open them.
-      Effect.andThen(
-        Effect.promise(() => rm(folder, { recursive: true, force: true }))
-      ),
       Effect.as(0),
       Effect.catch((problem) =>
-        Console.error(
-          `${problem}\nFAIL: seed ${String(seed)}. Its pages are in ${folder}`
-        ).pipe(Effect.as(1))
+        // A failed run keeps its pages, so that somebody can open them.
+        Effect.promise(() => rename(folder, kept)).pipe(
+          Effect.andThen(
+            Console.error(
+              `${problem.replaceAll(folder, kept)}\nFAIL: seed ${String(seed)}. Its pages are in ${kept}`
+            )
+          ),
+          Effect.as(1)
+        )
       )
     )
   )

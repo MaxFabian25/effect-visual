@@ -550,7 +550,8 @@ describe.skipIf(Bun.which("agent-browser") === null)(
               join(import.meta.dir, "../src/cli/index.ts"),
               ...args
             ],
-            { cwd: dir }
+            // Without this, the browser would open outside the folder of this run.
+            { cwd: dir, env: process.env }
           )
         try {
           const input = join(
