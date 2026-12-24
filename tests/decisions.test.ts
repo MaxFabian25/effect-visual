@@ -287,7 +287,9 @@ test("undefined returns block a comparison unless the formula guards zero spend"
     yield* page
       .expect(HtmlLocator.role("button", { name: "Plan: Qualified 0" }))
       .toExist()
-    yield* page.expect(Locator.text("Target achieved.")).toBeAbsent()
+    yield* page
+      .expect(Locator.text("Target achieved.", { exact: false }))
+      .toBeAbsent()
     yield* page.click(HtmlLocator.role("button", { name: "Ads" }))
     yield* page.expect(pick).toExist()
     yield* page

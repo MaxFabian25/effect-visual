@@ -187,7 +187,7 @@ test("a request starts from the trace origin and touching endpoints do not overl
       .expect(Locator.text("Page had no overlap."))
       .toExist()
       .click("Reset")
-      .expect(Locator.text("Page had no overlap."))
+      .expect(Locator.text("Page had no overlap.", { exact: false }))
       .toBeAbsent()
   }).pipe(Effect.scoped, Effect.runSync)
 })
