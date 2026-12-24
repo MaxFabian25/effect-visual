@@ -5,8 +5,7 @@ minimumReleaseAge = 86400
 bun = true
 
 [test]
-timeout = 30000
-preload = ["./scripts/run-folder.ts"]
+preload = ["./scripts/run-folder.ts", "./scripts/test-timeout.ts"]
 
 [fmt]
 flavor = "prettier"
