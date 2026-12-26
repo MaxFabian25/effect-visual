@@ -797,6 +797,38 @@ describe("Interactive MVU components", () => {
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
+  test("the workbench shows a comment that has no line in the diff, in both views", () => {
+    const block = PrWorkbenchBlockSchema.make({
+      title: "One file",
+      files: [
+        {
+          filename: "src/app.ts",
+          category: "core",
+          status: "modified",
+          additions: 1,
+          deletions: 1,
+          patch: "@@ -1,1 +1,1 @@\n-old\n+new",
+          comments: [
+            { line: 40, side: "new", text: "Outside the patch." },
+            { side: "new", text: "On the whole file." }
+          ]
+        }
+      ]
+    })
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PrWorkbenchView, { block })
+      s.expect(Locator.text("1 file")).toExist()
+      for (const view of ["Unified", "Split"])
+        s.click(HtmlLocator.role("button", { name: view }))
+          .expect(Locator.text("Comments without a line in this diff"))
+          .toExist()
+          .expect(Locator.text("Outside the patch."))
+          .toExist()
+          .expect(Locator.text("On the whole file."))
+          .toExist()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
   test("VisualApp standalone controls update style and color scheme", () => {
     const minimalStandalone: VisualDocument = {
       title: "Standalone",

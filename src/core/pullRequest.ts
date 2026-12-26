@@ -114,7 +114,7 @@ const buildSummaryBullets = (
     else mechanical += 1
   }
   const summary: Array<string> = [
-    `${String(files.length)} files changed (+${String(additions)} / -${String(deletions)}): ${String(core)} core, ${String(tests)} tests, ${String(mechanical)} mechanical.`
+    `${String(files.length)} ${files.length === 1 ? "file" : "files"} changed (+${String(additions)} / -${String(deletions)}): ${String(core)} core, ${String(tests)} tests, ${String(mechanical)} mechanical.`
   ]
   if (extraNote !== undefined && extraNote.length > 0) {
     summary.push(extraNote)
@@ -125,9 +125,15 @@ const buildSummaryBullets = (
 const firstBodyParagraph = (body?: string | null): string | undefined => {
   if (body === undefined || body === null) return undefined
   const first = body
-    .split(/\r?\n\r?\n/)
+    // Code blocks and code spans stay. Headings go, and so do the comments that
+    // GitHub hides: an unclosed one hides the rest.
+    .replace(
+      /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1|(?![\s\S]))|(`+)(?:(?!\n\s*\n)[\s\S])*?\2|<!--[\s\S]*?(?:-->|(?![\s\S]))|^#{1,6}(?:[ \t].*)?$/gm,
+      (part) => (/^ *[`~]/.test(part) ? part.replace(/\n\s*\n/g, "\n") : "")
+    )
+    .split(/\r?\n\s*\r?\n/)
     .map((p) => p.replace(/\s+/g, " ").trim())
-    .find((p) => p.length > 0 && !p.startsWith("<!--"))
+    .find((p) => p.length > 0)
   if (first === undefined) return undefined
   return first.length > 240 ? `${first.slice(0, 237)}...` : first
 }

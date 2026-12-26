@@ -29,6 +29,8 @@ export interface ParsedDiff {
   readonly deletions: number
   readonly movedCount: number
   readonly foldedImportLines: number
+  /** Comments whose line isn't in the patch. */
+  readonly unplacedComments: ReadonlyArray<DiffComment>
 }
 
 export interface ParseDiffOptions {
@@ -256,7 +258,8 @@ export const parseDiff = (
       additions: 0,
       deletions: 0,
       movedCount: 0,
-      foldedImportLines: 0
+      foldedImportLines: 0,
+      unplacedComments: options?.comments ?? []
     }
   }
 
@@ -307,6 +310,7 @@ export const parseDiff = (
   const oldComments = new Map<number, Array<DiffComment>>()
   const newComments = new Map<number, Array<DiffComment>>()
   for (const c of options?.comments ?? []) {
+    if (c.line === undefined) continue
     const bucket = c.side === "old" ? oldComments : newComments
     let list = bucket.get(c.line)
     if (list === undefined) {
@@ -404,6 +408,8 @@ export const parseDiff = (
     }
   }
 
+  const placed = new Set(numbered.flatMap((row) => row.comments ?? []))
+
   // Step 2: O(N) moved-block detection
   const movedSet = detectMoves(numbered)
   const withMoves: Array<DiffLineRow> = numbered.map((row, idx) =>
@@ -458,7 +464,8 @@ export const parseDiff = (
     additions,
     deletions,
     movedCount: movedSet.size,
-    foldedImportLines
+    foldedImportLines,
+    unplacedComments: (options?.comments ?? []).filter((c) => !placed.has(c))
   }
 }
 

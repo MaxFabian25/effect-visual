@@ -450,7 +450,8 @@ export type PanelBlock = typeof PanelBlockSchema.Type
 
 /* ---------- 9. PR WORKBENCH ---------- */
 export const DiffCommentSchema = Schema.Struct({
-  line: Schema.Finite,
+  /** Left out for a comment on the whole file, or on lines that a later commit changed. */
+  line: Schema.optional(Schema.Finite),
   side: Schema.Literals(["old", "new"]),
   author: Schema.optional(Schema.String),
   text: Schema.String
