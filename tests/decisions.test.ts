@@ -158,6 +158,49 @@ test("decision plans must be reproducible with the displayed controls", async ()
       { minimum: 4 }
     )?.best
   ).toBeUndefined()
+  expect(
+    decide(
+      block,
+      { ...goal, cost: 0.3000000000000001, budget: 0.3 },
+      { minimum: 4 }
+    )?.best
+  ).toBeUndefined()
+})
+
+test("an output and the recommendation show their numbers without floating-point noise", async () => {
+  const { html } = await Effect.runPromise(
+    HtmlServer.renderToHtml(PlaygroundView, {
+      block: PlaygroundBlockSchema.make({
+        title: "Order",
+        controls: [
+          PlaygroundRangeControlSchema.make({
+            id: "n",
+            min: 1,
+            max: 3,
+            value: 3,
+            label: "Boxes"
+          })
+        ],
+        presets: [
+          { label: "One", values: { n: 1 } },
+          { label: "Three", values: { n: 3 } }
+        ],
+        outputs: [{ id: "price", label: "Price", expr: "n * 1.1", unit: "$" }],
+        decision: {
+          cost: "price",
+          costUnit: "$",
+          budget: 3,
+          result: "n",
+          target: 3,
+          resultUnit: "boxes"
+        }
+      })
+    })
+  )
+  expect(html).toContain(">$3.3</dd>")
+  expect(html).toContain(
+    "The smallest increase is $0.3 for Three (3 boxes for $3.3)."
+  )
 })
 
 test("the trial, recommendation, feedback and chart agree at a fractional limit", async () => {

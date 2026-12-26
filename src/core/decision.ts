@@ -1,10 +1,10 @@
 import { Predicate } from "effect"
 import type { PlaygroundBlock, PlaygroundDecision } from "../schema/blocks.js"
-import { evalExpr } from "./expr.js"
+import { evalExpr, withoutNoise } from "./expr.js"
 
 export type Inputs = Readonly<Record<string, string | number | boolean>>
 
-export const atBoundary = (value: number, boundary: number) =>
+const atBoundary = (value: number, boundary: number) =>
   Number.isFinite(boundary) &&
   (!Number.isInteger(value) || !Number.isInteger(boundary)) &&
   Math.abs(value - boundary) <= Number.EPSILON * Math.abs(boundary)
@@ -23,7 +23,7 @@ export const calculate = (block: PlaygroundBlock, values: Inputs) => {
           ? atBoundary(raw, goal.target)
           : raw
     scope[out.id] = val
-    return { out, val }
+    return { out, val: withoutNoise(val) }
   })
   return { scope, outputs }
 }

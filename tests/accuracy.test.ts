@@ -126,6 +126,78 @@ describe("Comparing measured rates", () => {
   })
 })
 
+describe("Chart numbers", () => {
+  const texts = async (chart: object) => {
+    const block = ChartBlockSchema.make({
+      title: "Amounts",
+      ariaLabel: "Amounts",
+      chartType: "stacked",
+      categories: ["A"],
+      series: [],
+      ...chart
+    })
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(ChartView, { block })
+    )
+    using rendered = page(html)
+    return [...rendered.doc.querySelectorAll(".ev-chart-box svg text")].map(
+      (e) => e.textContent
+    )
+  }
+
+  test.each([
+    [[0.1, 0.2, -0.3], undefined, "0"],
+    [[1.234, 1.001], undefined, "2.235"],
+    [[500 / 12, 500 / 70], undefined, "48.8095238095238"],
+    [[-2, -3], "$", "-$5"]
+  ])(
+    "a stacked bar of %j shows its exact total",
+    async (parts, unit, total) => {
+      const series = parts.map((value, i) => ({
+        name: `Part ${String(i)}`,
+        values: [value]
+      }))
+      expect((await texts({ series, unit })).at(-2)).toBe(total)
+    }
+  )
+
+  test("the totals of six stacked bars stay short enough for their slots", async () => {
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+    const third = 100 / 3
+    const labels = await texts({
+      unit: "$",
+      categories: months,
+      series: [
+        { name: "Rent", values: months.map(() => third) },
+        { name: "Power", values: [third, 1.5, 2, 2.5, 3, 3.5] }
+      ]
+    })
+    expect(labels.slice(-12).filter((_, i) => i % 2 === 0)).toEqual([
+      "$66.67",
+      "$34.83",
+      "$35.33",
+      "$35.83",
+      "$36.33",
+      "$36.83"
+    ])
+  })
+
+  test("evenly spaced gridlines carry evenly spaced numbers", async () => {
+    const labels = await texts({
+      chartType: "area",
+      categories: ["A", "B"],
+      series: [{ name: "Share", values: [0, 0.0463] }]
+    })
+    const [zero, ...ticks] = labels.slice(0, 5).map(Number)
+    expect(zero).toBe(0)
+    const step = (ticks[3] ?? 0) / 4
+    expect(step).toBeGreaterThan(0)
+    ticks.forEach((tick, i) => {
+      expect(Math.abs(tick - step * (i + 1))).toBeLessThan(step * 0.1)
+    })
+  })
+})
+
 const dates = {
   ariaLabel: "Observed values",
   chartType: "line" as const,

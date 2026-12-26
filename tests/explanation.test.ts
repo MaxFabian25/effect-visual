@@ -230,6 +230,10 @@ describe("figures", () => {
     expect(description).toContain(
       "Client: Orders v2. Server: answers v1. The two don’t fit."
     )
+    const ended = { ...fitState("v2", "v2"), note: "Both wait." }
+    expect((await draw(fit(ended))).description).toBe(
+      "09:19, Both wait. Client: Orders v2. Server: answers v2. The two fit."
+    )
   })
 
   test("Steps puts the stop line after the step it names", async () => {

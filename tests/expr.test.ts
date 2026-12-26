@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { evalExpr } from "../src/core/expr.js"
+import { evalExpr, withoutNoise } from "../src/core/expr.js"
 
 describe("evalExpr", () => {
   test("invalid intermediate calculations cannot qualify as a success", () => {
@@ -45,6 +45,24 @@ describe("evalExpr", () => {
     expect(evalExpr("10 % 3", {})).toBe(1)
     expect(evalExpr("!0", {})).toBe(1)
     expect(evalExpr("!5", {})).toBe(0)
+  })
+
+  test("a shown result has no floating-point noise, and an exact number stays exact", () => {
+    const shown = (expr: string) => withoutNoise(evalExpr(expr))
+    expect(shown("3 * 1.1")).toBe(3.3)
+    expect(shown("0.07 * 100")).toBe(7)
+    expect(shown("0.1 + 0.2 - 0.3")).toBe(0)
+    expect(shown("1.001 - 1")).toBe(0.001)
+    expect(shown("2 ^ 53 - 1")).toBe(9007199254740991)
+    expect(shown("9007199254740991 - 9007199254740990")).toBe(1)
+    expect(shown("150 / 0")).toBeNaN()
+  })
+
+  test("noise decides no comparison, and a further formula gets the exact result", () => {
+    expect(evalExpr("3 * 1.1 <= 3.3 && 0.1 + 0.2 == 0.3")).toBe(1)
+    expect(evalExpr("3 * 1.1 > 3.3 || 0.1 + 0.2 != 0.3")).toBe(0)
+    expect(evalExpr("0.30000001 > 0.3")).toBe(1)
+    expect(evalExpr("floor(third * 3)", { third: evalExpr("1 / 3") })).toBe(1)
   })
 
   test("evaluates variables, booleans, comparisons, logical ops, and ternary", () => {

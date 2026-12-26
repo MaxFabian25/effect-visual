@@ -71,10 +71,15 @@ export const fits = ({ left, right }: FitFigure["states"][number]): boolean =>
 
 export const describeFit = (figure: FitFigure): string =>
   sentence(
-    figure.states.map((state) => {
+    figure.states.flatMap((state) => {
       const half = (name: string, { name: part, version }: typeof state.left) =>
         `${name}: ${part} ${version}`
-      return `${state.when}, ${state.note}. ${half(figure.left, state.left)}. ${half(figure.right, state.right)}. The two ${fits(state) ? "fit" : "don’t fit"}.`
+      return [
+        `${state.when}, ${state.note}`,
+        half(figure.left, state.left),
+        half(figure.right, state.right),
+        `The two ${fits(state) ? "fit" : "don’t fit"}`
+      ]
     })
   )
 

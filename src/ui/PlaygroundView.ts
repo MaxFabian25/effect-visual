@@ -4,8 +4,8 @@ import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
-import { evalExpr } from "../core/expr.js"
-import { atBoundary, calculate, decide } from "../core/decision.js"
+import { evalExpr, withoutNoise } from "../core/expr.js"
+import { calculate, decide } from "../core/decision.js"
 import type { Inputs } from "../core/decision.js"
 import { ChartBlockSchema, PlaygroundBlockSchema } from "../schema/blocks.js"
 import type {
@@ -87,8 +87,9 @@ const decisionText = (block: PlaygroundBlock, inputs: Inputs) => {
   const result = decide(block, goal, inputs)
   if (!result) return ["Check the preset calculations before choosing a plan."]
   const { best, alternative, cheapest, reversal } = result
-  const cost = (n: number) => formatMeasurement(n, goal.costUnit)
-  const outcome = (n: number) => formatMeasurement(n, goal.resultUnit)
+  const cost = (n: number) => formatMeasurement(withoutNoise(n), goal.costUnit)
+  const outcome = (n: number) =>
+    formatMeasurement(withoutNoise(n), goal.resultUnit)
   const describe = (c: { label: string; cost: number; result: number }) =>
     `${c.label} (${outcome(c.result)} for ${cost(c.cost)})`
   const lines = [
@@ -114,7 +115,7 @@ const decisionText = (block: PlaygroundBlock, inputs: Inputs) => {
     )
   else if (cheapest.cost > goal.budget)
     lines.push(
-      `The smallest increase is ${cost(difference(cheapest.cost, goal.budget))} for ${describe(cheapest)}.`
+      `The smallest increase is ${cost(difference(withoutNoise(cheapest.cost), goal.budget))} for ${describe(cheapest)}.`
     )
   if (reversal)
     lines.push(
@@ -221,7 +222,7 @@ export const PlaygroundView = PlaygroundDef.make({
     const chart = block.chart
     const referenceLine = chart?.referenceLine && {
       ...chart.referenceLine,
-      value: evalExpr(chart.referenceLine.value, evalScope)
+      value: withoutNoise(evalExpr(chart.referenceLine.value, evalScope))
     }
     const linkedChartBlock: ChartBlock | undefined =
       chart &&
@@ -234,13 +235,11 @@ export const PlaygroundView = PlaygroundDef.make({
           categories: chart.categories,
           series: chart.series.map(({ name, values }) => ({
             name,
-            values: values.map((value) => {
-              if (typeof value !== "string") return value
-              const reading = evalExpr(value, evalScope)
-              return referenceLine
-                ? atBoundary(reading, referenceLine.value)
-                : reading
-            })
+            values: values.map((value) =>
+              typeof value === "string"
+                ? withoutNoise(evalExpr(value, evalScope))
+                : value
+            )
           })),
           unit: chart.unit,
           referenceLine

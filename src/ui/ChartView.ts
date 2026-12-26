@@ -4,6 +4,9 @@ import * as Mount from "effect/ui/Mount"
 import * as Html from "effect/ui/html/Html"
 import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
+import { withoutNoise } from "../core/expr.js"
+import { sum } from "../core/flow.js"
+import { textWidth } from "../core/textWidth.js"
 import { trendAxis, trendSegments, trendTicks } from "../core/trend.js"
 import { ChartBlockSchema } from "../schema/blocks.js"
 import type { ChartBlock } from "../schema/blocks.js"
@@ -104,9 +107,9 @@ const niceBounds = (
 const buildTicks = (min: number, max: number, unit?: string) => {
   const step = (max - min) / 4
   const formatter =
-    step > 0 && step < 0.01
+    step > 0 && step < 0.1
       ? new Intl.NumberFormat("en-US", {
-          maximumFractionDigits: Math.min(100, Math.ceil(-Math.log10(step)))
+          maximumFractionDigits: Math.min(100, Math.ceil(-Math.log10(step)) + 1)
         })
       : undefined
   return Array.from({ length: 5 }, (_, i) => {
@@ -484,6 +487,19 @@ const renderChartSvg = (
       padT + plotH - ((v - min) / (max - min || 1)) * plotH
     const ticks = buildTicks(min, max, block.unit)
     const barW = Math.min(56, slotW * 0.6)
+    const totals = categories.map((_, idx) => {
+      const values = series.map((s) => s.values[idx])
+      return values.every((v) => typeof v === "number")
+        ? withoutNoise(sum(values))
+        : Number.NaN
+    })
+    const exactTotals = totals.map((v) => formatMeasurement(v, block.unit))
+    // A third of 100 has no end, so an exact total can be wider than its slot.
+    const totalLabels = exactTotals.every(
+      (text) => textWidth(text.replace(/\d/g, "0")) <= slotW
+    )
+      ? exactTotals
+      : totals.map((v) => formatNumber(v, block.unit))
 
     return h.svg
       .attrs({
@@ -549,7 +565,6 @@ const renderChartSvg = (
               "stroke-width": isActive ? "1.5" : "0.75"
             })
           })
-          const total = posAcc + negAcc
           return h.g
             .attrs({ "data-category": cat, style: "cursor: pointer" })
             .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
@@ -566,11 +581,7 @@ const renderChartSvg = (
                     "font-weight": "500",
                     fill: "var(--ev-fg)"
                   })
-                  .children(
-                    series.some((s) => typeof s.values[cIdx] !== "number")
-                      ? "—"
-                      : formatNumber(total, block.unit)
-                  ),
+                  .children(totalLabels[cIdx]),
               h.svgText
                 .attrs({
                   x: String(cx),

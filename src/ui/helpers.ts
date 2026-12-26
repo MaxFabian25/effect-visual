@@ -57,7 +57,10 @@ const smallFormatter = new Intl.NumberFormat("en-US", {
 const formatUnitSuffix = (formatted: string, unit?: string): string => {
   if (unit === undefined || unit.length === 0) return formatted
   if (unit === "%" || unit === "°") return `${formatted}${unit}`
-  if (unit === "$" || unit === "€" || unit === "£") return `${unit}${formatted}`
+  if (unit === "$" || unit === "€" || unit === "£")
+    return formatted.startsWith("-")
+      ? `-${unit}${formatted.slice(1)}`
+      : `${unit}${formatted}`
   return `${formatted} ${unit}`
 }
 
