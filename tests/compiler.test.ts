@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdtemp, utimes } from "node:fs/promises"
+import { mkdtemp, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
@@ -114,6 +114,25 @@ describe("checkStaticHtml", () => {
     expect(issues.some((i) => i.includes("<use href="))).toBe(true)
   })
 
+  test.each([
+    "@layer base { body { min-height: 100vh; } }",
+    "@container (width > 1px) { body { min-height: 100vh; } }",
+    '@charset "utf-8"; @layer base, page; body { min-height: 100vh; }',
+    '@import "data:text/css;base64,YQ=="; @media print { body { min-height: 100vh; } }'
+  ])("finds a body rule in %s", (css) => {
+    expect(checkStaticHtml(BASE_VALID_HTML("<p>Hi</p>", css))).toEqual([
+      expect.stringContaining("viewport height (vh)")
+    ])
+  })
+
+  test("a line height of 100% is no height", () => {
+    const css = "body { line-height: 100%; }"
+    expect(checkStaticHtml(BASE_VALID_HTML("<p>Hi</p>", css))).toEqual([])
+    expect(
+      checkStaticHtml(BASE_VALID_HTML("<p>Hi</p>", "body { height: 100%; }"))
+    ).toEqual([expect.stringContaining("sets height: 100%")])
+  })
+
   test("fails on vh units in html/body CSS", () => {
     const html = BASE_VALID_HTML("<p>Hi</p>", "body { min-height: 100vh; }")
     const issues = checkStaticHtml(html)
@@ -170,6 +189,40 @@ describe("parsePrRef", () => {
     const exit = Effect.runSyncExit(parsePrRef("not-a-pr"))
     expect(exit._tag).toBe("Failure")
   })
+})
+
+test("check --browser doesn't pass a page whose errors and console it can't read", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ev-browser-"))
+  await writeFile(path.join(dir, "page.html"), BASE_VALID_HTML("<p>Hi</p>"))
+  // Every command of this browser works, but `errors` fails and `console` gives no JSON.
+  await writeFile(
+    path.join(dir, "agent-browser"),
+    `#!${process.execPath}
+import { appendFileSync, readFileSync } from "node:fs"
+const args = process.argv.slice(2).join(" ").slice(0, 80)
+appendFileSync("log", args + "\\n")
+const last = (pattern) => [...readFileSync("log", "utf8").matchAll(pattern)].at(-1)?.[1]
+const result = { width: Number(last(/viewport (\\d+)/g)), scheme: last(/media (\\w+)/g), issues: [] }
+console.log(args.endsWith(" console") ? "not json" : JSON.stringify({ success: true, data: { result } }))
+if (args.endsWith(" errors")) process.exit(1)
+`,
+    { mode: 0o755 }
+  )
+  const cli = path.resolve(import.meta.dirname, "../src/cli/index.ts")
+  const { exitCode, stderr } = Bun.spawnSync(
+    [process.execPath, cli, "check", "page.html", "--browser"],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PATH: `${dir}${path.delimiter}${process.env.PATH}`
+      }
+    }
+  )
+  expect(exitCode).toBe(1)
+  const issues = stderr.toString()
+  expect(issues).toContain("could not read the page's uncaught errors")
+  expect(issues).toContain("could not read the page's console: not json")
 })
 
 describe("CLI basic commands", () => {
