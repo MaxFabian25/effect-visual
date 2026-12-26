@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Predicate } from "effect"
@@ -89,15 +89,11 @@ test.skipIf(Bun.which("agent-browser") === null)(
       })
     )
     const dir = await mkdtemp(join(tmpdir(), "ev-models-"))
-    try {
-      const file = join(dir, "examples.html")
-      await writeFile(file, gallery.html)
-      expect(
-        await Effect.runPromise(checkHtmlFile(file, { browser: true }))
-      ).toEqual([])
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    const file = join(dir, "examples.html")
+    await writeFile(file, gallery.html)
+    expect(
+      await Effect.runPromise(checkHtmlFile(file, { browser: true }))
+    ).toEqual([])
   },
   60000
 )
@@ -106,22 +102,21 @@ test.skipIf(Bun.which("agent-browser") === null)(
   "check the visible and accessible retry counts, comparisons and measured bars for every policy",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "ev-retry-"))
-    try {
-      const file = join(dir, "retry.html")
-      const audit = async (html: string) => {
-        await writeFile(file, html)
-        return Effect.runPromise(checkHtmlFile(file, { browser: true }))
-      }
-      const clean = await Effect.runPromise(
-        compileVisualDocument({
-          model: TimeoutSchema.make({ initial: 0, add: 999 })
-        })
-      )
-      expect(await audit(clean.html)).toEqual([])
-      const { html } = await Effect.runPromise(compileVisualDocument(counter))
-      const damaged = html.replace(
-        "</body>",
-        `<script>
+    const file = join(dir, "retry.html")
+    const audit = async (html: string) => {
+      await writeFile(file, html)
+      return Effect.runPromise(checkHtmlFile(file, { browser: true }))
+    }
+    const clean = await Effect.runPromise(
+      compileVisualDocument({
+        model: TimeoutSchema.make({ initial: 0, add: 999 })
+      })
+    )
+    expect(await audit(clean.html)).toEqual([])
+    const { html } = await Effect.runPromise(compileVisualDocument(counter))
+    const damaged = html.replace(
+      "</body>",
+      `<script>
           const corrupt = () => {
             const selected = document.querySelector('[role=radio][aria-checked=true]')?.textContent;
             const row = document.querySelector('.ev-bar-row[data-category="Lost reply"]');
@@ -146,23 +141,20 @@ test.skipIf(Bun.which("agent-browser") === null)(
           });
           corrupt();
         </script></body>`
-      )
-      const issues = await audit(damaged)
-      for (const reason of [
-        'Retry "No record": incorrect target',
-        'Retry "Same ID": incorrect comparison',
-        'Retry "New ID": incorrect comparison',
-        'Retry "No record": incorrect result',
-        'Retry "Same ID": incorrect description',
-        'Retry "New ID": incorrect bar'
-      ]) {
-        expect(
-          issues.filter((issue) => issue.includes(reason)),
-          issues.join("\n")
-        ).toHaveLength(4)
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true })
+    )
+    const issues = await audit(damaged)
+    for (const reason of [
+      'Retry "No record": incorrect target',
+      'Retry "Same ID": incorrect comparison',
+      'Retry "New ID": incorrect comparison',
+      'Retry "No record": incorrect result',
+      'Retry "Same ID": incorrect description',
+      'Retry "New ID": incorrect bar'
+    ]) {
+      expect(
+        issues.filter((issue) => issue.includes(reason)),
+        issues.join("\n")
+      ).toHaveLength(4)
     }
   },
   60_000
@@ -173,29 +165,25 @@ test.skipIf(Bun.which("agent-browser") === null)(
   async () => {
     const { html } = await Effect.runPromise(compileVisualDocument(counter))
     const dir = await mkdtemp(join(tmpdir(), "ev-retry-scale-"))
-    try {
-      const file = join(dir, "retry.html")
-      const styled = async (css: string) => {
-        await writeFile(file, html.replace("</style>", `${css}</style>`))
-        return Effect.runPromise(checkBrowserHtml(file))
+    const file = join(dir, "retry.html")
+    const styled = async (css: string) => {
+      await writeFile(file, html.replace("</style>", `${css}</style>`))
+      return Effect.runPromise(checkBrowserHtml(file))
+    }
+    expect(await styled(".ev-bar-row svg { width: 40%; }")).toEqual([])
+    const reply = '.ev-bar-row[data-category="Lost reply"] svg:last-of-type'
+    for (const css of [
+      `${reply} { width: 40%; }`,
+      ".ev-bar-row svg:last-of-type { width: 40%; }",
+      `${reply} { transform: translateX(-8px); }`,
+      `${reply} rect { fill: transparent; }`
+    ]) {
+      const faults = await styled(css)
+      for (const policy of ["No record", "Same ID", "New ID"]) {
+        const reason = `Retry "${policy}": incorrect bar for Lost reply`
+        const matches = faults.filter((issue) => issue.includes(reason))
+        expect(matches, `${css} ${reason}`).toHaveLength(4)
       }
-      expect(await styled(".ev-bar-row svg { width: 40%; }")).toEqual([])
-      const reply = '.ev-bar-row[data-category="Lost reply"] svg:last-of-type'
-      for (const css of [
-        `${reply} { width: 40%; }`,
-        ".ev-bar-row svg:last-of-type { width: 40%; }",
-        `${reply} { transform: translateX(-8px); }`,
-        `${reply} rect { fill: transparent; }`
-      ]) {
-        const faults = await styled(css)
-        for (const policy of ["No record", "Same ID", "New ID"]) {
-          const reason = `Retry "${policy}": incorrect bar for Lost reply`
-          const matches = faults.filter((issue) => issue.includes(reason))
-          expect(matches, `${css} ${reason}`).toHaveLength(4)
-        }
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true })
     }
   },
   60_000
@@ -206,40 +194,36 @@ test.skipIf(Bun.which("agent-browser") === null)(
   async () => {
     const { html } = await Effect.runPromise(compileVisualDocument(counter))
     const dir = await mkdtemp(join(tmpdir(), "ev-retry-place-"))
-    try {
-      const file = join(dir, "retry.html")
-      const row = (part: string) =>
-        `.ev-bar-row { height: 80px; }
+    const file = join(dir, "retry.html")
+    const row = (part: string) =>
+      `.ev-bar-row { height: 80px; }
          .ev-bar-row:nth-of-type(1) ${part} { transform: translateY(80px); }
          .ev-bar-row:nth-of-type(2) ${part} { transform: translateY(-80px); }`
-      for (const [css, reason] of [
-        [row("svg:last-of-type"), "place of Lost reply"],
-        [row(".ev-measure:last-of-type"), "place of Lost reply"],
-        [row(".ev-category"), "place of Lost reply"],
-        [
-          `.ev-bars-head > :first-child { grid-area: 1 / 4 / auto / span 2; }
+    for (const [css, reason] of [
+      [row("svg:last-of-type"), "place of Lost reply"],
+      [row(".ev-measure:last-of-type"), "place of Lost reply"],
+      [row(".ev-category"), "place of Lost reply"],
+      [
+        `.ev-bars-head > :first-child { grid-area: 1 / 4 / auto / span 2; }
            .ev-paired .ev-bars-head > :nth-child(2) { grid-area: 1 / 2 / auto / span 2; }`,
-          "place of Lost reply"
-        ],
-        [".ev-target { stroke: transparent; }", "marker for Lost reply"],
-        [
-          ".ev-bar-row .ev-measure { color: transparent; }",
-          'transparent text "9"'
-        ]
-      ] as const) {
-        await writeFile(file, html.replace("</style>", `${css}</style>`))
-        const faults = await Effect.runPromise(checkBrowserHtml(file))
-        expect(
-          new Set(
-            faults
-              .filter((issue) => issue.includes(reason))
-              .map((issue) => issue.split("]")[0])
-          ).size,
-          `${css}\n${faults.join("\n")}`
-        ).toBe(4)
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true })
+        "place of Lost reply"
+      ],
+      [".ev-target { stroke: transparent; }", "marker for Lost reply"],
+      [
+        ".ev-bar-row .ev-measure { color: transparent; }",
+        'transparent text "9"'
+      ]
+    ] as const) {
+      await writeFile(file, html.replace("</style>", `${css}</style>`))
+      const faults = await Effect.runPromise(checkBrowserHtml(file))
+      expect(
+        new Set(
+          faults
+            .filter((issue) => issue.includes(reason))
+            .map((issue) => issue.split("]")[0])
+        ).size,
+        `${css}\n${faults.join("\n")}`
+      ).toBe(4)
     }
   },
   60_000
@@ -247,42 +231,38 @@ test.skipIf(Bun.which("agent-browser") === null)(
 
 test("a page changed after it was compiled fails, whatever the change", async () => {
   const dir = await mkdtemp(join(tmpdir(), "ev-altered-"))
-  try {
-    const file = join(dir, "page.html")
-    const check = async (html: string) => {
-      await writeFile(file, html)
-      return Effect.runPromise(checkHtmlFile(file))
-    }
-    for (const spec of [road, counter]) {
-      for (const options of [
-        { mode: "t3" },
-        { mode: "standalone", style: "vega" }
+  const file = join(dir, "page.html")
+  const check = async (html: string) => {
+    await writeFile(file, html)
+    return Effect.runPromise(checkHtmlFile(file))
+  }
+  for (const spec of [road, counter]) {
+    for (const options of [
+      { mode: "t3" },
+      { mode: "standalone", style: "vega" }
+    ] as const) {
+      const { html } = await Effect.runPromise(
+        compileVisualDocument(spec, options)
+      )
+      expect(await check(html)).toEqual([])
+      for (const [from, to] of [
+        [
+          "</style>",
+          '.ev-measure:last-child::after, .ev-equation::after { content: "0"; }</style>'
+        ],
+        [
+          "</body>",
+          "<script>document.body.style.direction = 'rtl'</script></body>"
+        ],
+        ["</script></body>", ";0</script></body>"],
+        ["</body>", "<p>Both stop in time.</p></body>"]
       ] as const) {
-        const { html } = await Effect.runPromise(
-          compileVisualDocument(spec, options)
-        )
-        expect(await check(html)).toEqual([])
-        for (const [from, to] of [
-          [
-            "</style>",
-            '.ev-measure:last-child::after, .ev-equation::after { content: "0"; }</style>'
-          ],
-          [
-            "</body>",
-            "<script>document.body.style.direction = 'rtl'</script></body>"
-          ],
-          ["</script></body>", ";0</script></body>"],
-          ["</body>", "<p>Both stop in time.</p></body>"]
-        ] as const) {
-          expect(html).toContain(from)
-          expect(await check(html.replace(from, to))).toEqual([
-            "The page differs from what this compiler builds from its saved model. Recompile the source."
-          ])
-        }
+        expect(html).toContain(from)
+        expect(await check(html.replace(from, to))).toEqual([
+          "The page differs from what this compiler builds from its saved model. Recompile the source."
+        ])
       }
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true })
   }
 })
 
@@ -318,16 +298,12 @@ test("a drawing stays the same on a machine whose sine and cosine differ in the 
 
 test("a page with half an emoji in its text passes its own check", async () => {
   const dir = await mkdtemp(join(tmpdir(), "ev-emoji-"))
-  try {
-    const file = join(dir, "page.html")
-    const { html } = await Effect.runPromise(
-      compileVisualDocument({ model: { ...tanks, question: "Which \ud83d?" } })
-    )
-    await writeFile(file, html)
-    expect(await Effect.runPromise(checkHtmlFile(file))).toEqual([])
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  const file = join(dir, "page.html")
+  const { html } = await Effect.runPromise(
+    compileVisualDocument({ model: { ...tanks, question: "Which \ud83d?" } })
+  )
+  await writeFile(file, html)
+  expect(await Effect.runPromise(checkHtmlFile(file))).toEqual([])
 })
 
 test("recheck the saved output against the original inputs, including the optional trial", async () => {

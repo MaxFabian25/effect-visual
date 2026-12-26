@@ -303,8 +303,7 @@ const prWorkbenchBlock = PrWorkbenchBlockSchema.make({
 })
 
 const fullDoc: VisualDocument = {
-  title: "All Blocks Smoke Test",
-  subtitle: "Covers every visual block type",
+  title: "Nine kinds of block",
   style: "nova",
   mode: "standalone",
   blocks: [
@@ -370,7 +369,7 @@ describe("VisualApp SSR and accessibility", () => {
     expect(legacy.body).not.toContain("Source:")
   })
 
-  test("renders all 9 block types with zero auditMarkup violations", async () => {
+  test("renders nine kinds of block with zero auditMarkup violations", async () => {
     const rendered = await Effect.runPromise(
       HtmlServer.renderToHtml(VisualApp, { doc: fullDoc })
     )
@@ -784,9 +783,15 @@ describe("Interactive MVU components", () => {
         .click(HtmlLocator.role("button", { name: "Split" }))
         .expect(HtmlLocator.role("button", { name: "Split" }))
         .toHaveAttribute("aria-pressed", "true")
+        .expect(Locator.className("ev-diff-split-col"))
+        .toExist()
         .click(HtmlLocator.role("button", { name: "Tests (1)" }))
         .expect(HtmlLocator.role("button", { name: "Tests (1)" }))
         .toHaveAttribute("aria-pressed", "true")
+        .expect(
+          HtmlLocator.role("checkbox", { name: "Mark src/app.ts as reviewed" })
+        )
+        .toBeAbsent()
         .click(
           HtmlLocator.role("checkbox", {
             name: "Mark tests/app.test.ts as reviewed"
@@ -852,6 +857,8 @@ describe("Interactive MVU components", () => {
         yield* s.click(choice)
         yield* s.expect(choice).toHaveAttribute("aria-pressed", "true")
       }
+      yield* s.expect(Locator.attr("data-style", "maia")).toExist()
+      yield* s.expect(Locator.attr("data-color-scheme", "dark")).toExist()
       yield* s.click(trigger)
       yield* s.expect(trigger).toHaveAttribute("aria-expanded", "false")
     }).pipe(Effect.scoped, Effect.provide(playLayer), Effect.runPromise)

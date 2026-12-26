@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync } from "node:fs"
 import { mkdtemp, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
@@ -277,15 +276,7 @@ describe("CLI basic commands", () => {
 })
 
 describe("compileVisualDocument end-to-end", () => {
-  const clientEntryPath = path.resolve(
-    import.meta.dirname,
-    "../src/client/entry.ts"
-  )
-
   test("compiles a valid document and passes checkStaticHtml", async () => {
-    if (!existsSync(clientEntryPath)) {
-      return
-    }
     const result = await Effect.runPromise(
       compileVisualDocument({
         title: "End-to-End Smoke",

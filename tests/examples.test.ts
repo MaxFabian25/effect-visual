@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Predicate } from "effect"
@@ -59,57 +59,50 @@ test.skipIf(Bun.which("agent-browser") === null)(
   "browser checks changed settings, date spacing, real zeros and mixed feature bundles",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "ev-interactive-"))
-    try {
-      const docs = await Promise.all(names.map(load))
-      const week = docs[0]?.blocks[0]
-      if (!Predicate.isTagged(week, "Playground"))
-        throw new Error("Missing workweek trial")
-      const { html } = await Effect.runPromise(
-        compileVisualDocument({
-          title: "Example gallery",
-          blocks: [
-            {
-              ...week,
-              controls: [
-                ...week.controls.slice(1),
-                ...week.controls.slice(0, 1)
-              ]
-            },
-            ...docs.flatMap((doc) => doc.blocks),
-            PrWorkbenchBlockSchema.make({ title: "Review", files: [] })
-          ]
-        })
-      )
-      const path = join(dir, "gallery.html")
-      const audit = async (content: string) => {
-        await writeFile(path, content)
-        return Effect.runPromise(checkHtmlFile(path, { browser: true }))
-      }
-      expect(await audit(html)).toEqual([])
-      const faults = await audit(
-        html
-          .replace(
-            "</style>",
-            `
+    const docs = await Promise.all(names.map(load))
+    const week = docs[0]?.blocks[0]
+    if (!Predicate.isTagged(week, "Playground"))
+      throw new Error("Missing workweek trial")
+    const { html } = await Effect.runPromise(
+      compileVisualDocument({
+        title: "Example gallery",
+        blocks: [
+          {
+            ...week,
+            controls: [...week.controls.slice(1), ...week.controls.slice(0, 1)]
+          },
+          ...docs.flatMap((doc) => doc.blocks),
+          PrWorkbenchBlockSchema.make({ title: "Review", files: [] })
+        ]
+      })
+    )
+    const path = join(dir, "gallery.html")
+    const audit = async (content: string) => {
+      await writeFile(path, content)
+      return Effect.runPromise(checkHtmlFile(path, { browser: true }))
+    }
+    expect(await audit(html)).toEqual([])
+    const faults = await audit(
+      html
+        .replace(
+          "</style>",
+          `
       .ev-panel:has(.ev-choices:first-of-type button:nth-child(2)[aria-checked=true]) .ev-paired .ev-measure { visibility:hidden; }
     </style>`
-          )
-          .replace(
-            "</body>",
-            `<script>
+        )
+        .replace(
+          "</body>",
+          `<script>
       new MutationObserver(() => {
         for (const point of document.querySelectorAll('circle[data-index="1"][data-series="0"]')) point.setAttribute('cx','222')
       }).observe(document.body,{childList:true,subtree:true})
     </script></body>`
-          )
-      )
-      expect(faults.join("\n")).toContain("After interaction:")
-      expect(faults.join("\n")).toContain(
-        "horizontal spacing does not match elapsed time"
-      )
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+        )
+    )
+    expect(faults.join("\n")).toContain("After interaction:")
+    expect(faults.join("\n")).toContain(
+      "horizontal spacing does not match elapsed time"
+    )
   },
   60_000
 )
