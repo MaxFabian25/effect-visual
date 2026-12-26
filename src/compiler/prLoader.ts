@@ -48,7 +48,6 @@ const GithubPrFileSchema = openStruct({
 const GithubPrCommentSchema = openStruct({
   path: Schema.String,
   line: Schema.optional(Schema.NullOr(Schema.Finite)),
-  original_line: Schema.optional(Schema.NullOr(Schema.Finite)),
   side: Schema.optional(Schema.NullOr(Schema.String)),
   body: Schema.String,
   user: Schema.optional(Schema.NullOr(GithubUserSchema))
@@ -143,11 +142,20 @@ export const parsePrRef = (
   repoArg?: string
 ): Effect.Effect<ParsedPrRef, PrSourceError> => {
   const trimmed = prArg.trim()
+  const cleanRepo = repoArg?.trim()
   const urlMatch = GITHUB_PR_URL_RE.exec(trimmed)
   if (urlMatch !== null) {
     const repo = urlMatch[1]
     const num = Number.parseInt(urlMatch[2] ?? "", 10)
     if (repo !== undefined && Number.isSafeInteger(num) && num > 0) {
+      if (cleanRepo && cleanRepo.toLowerCase() !== repo.toLowerCase()) {
+        return Effect.fail(
+          new PrSourceError({
+            command: "parsePrRef",
+            message: `The URL names ${repo}, but --repo names ${cleanRepo}.`
+          })
+        )
+      }
       return Effect.succeed({ number: num, repo })
     }
   }
@@ -156,7 +164,6 @@ export const parsePrRef = (
   if (numMatch !== null) {
     const num = Number.parseInt(numMatch[1] ?? "", 10)
     if (Number.isSafeInteger(num) && num > 0) {
-      const cleanRepo = repoArg?.trim()
       return Effect.succeed({
         number: num,
         ...(cleanRepo !== undefined && cleanRepo.length > 0
@@ -208,6 +215,8 @@ export const fetchGithubPr = (
   prArg: string,
   options: {
     readonly repo?: string | undefined
+    /** Without a repository, the one that this folder belongs to. */
+    readonly cwd?: string | undefined
     readonly comments: boolean
   }
 ): Effect.Effect<PullRequestFacts, PrSourceError> =>
@@ -215,15 +224,18 @@ export const fetchGithubPr = (
     const ref = yield* parsePrRef(prArg, options.repo)
     const repo =
       ref.repo ??
-      (yield* runCheckedCommand([
-        "gh",
-        "repo",
-        "view",
-        "--json",
-        "nameWithOwner",
-        "--jq",
-        ".nameWithOwner"
-      ])).trim()
+      (yield* runCheckedCommand(
+        [
+          "gh",
+          "repo",
+          "view",
+          "--json",
+          "nameWithOwner",
+          "--jq",
+          ".nameWithOwner"
+        ],
+        options.cwd
+      )).trim()
 
     if (repo.length === 0) {
       return yield* new PrSourceError({
@@ -277,11 +289,11 @@ export const fetchGithubPr = (
     const commentsByPath = new Map<string, Array<DiffComment>>()
     for (const page of commentPages) {
       for (const item of page) {
-        const line = item.line ?? item.original_line ?? 1
         const side: "old" | "new" = item.side === "LEFT" ? "old" : "new"
         const author = item.user?.login
         const comment: DiffComment = {
-          line,
+          // GitHub gives no line for a comment on the whole file, or on lines that a later commit changed.
+          ...(typeof item.line === "number" ? { line: item.line } : {}),
           side,
           ...(author !== undefined ? { author } : {}),
           text: item.body
@@ -347,17 +359,10 @@ export const fetchLocalBranch = (
       "--no-color"
     ]
 
-    const tripleDotRes = yield* spawnCommand(
+    const diffText = yield* runCheckedCommand(
       [...commonArgs, `${base}...HEAD`],
       cwd
     )
-
-    let diffText: string
-    if (tripleDotRes.exitCode === 0) {
-      diffText = tripleDotRes.stdout
-    } else {
-      diffText = yield* runCheckedCommand([...commonArgs, base], cwd)
-    }
 
     const branchRes = yield* spawnCommand(
       ["git", "rev-parse", "--abbrev-ref", "HEAD"],

@@ -148,9 +148,8 @@ const parseHeaderPath = (
   return stripDiffPrefix(unquoted, prefix)
 }
 
-const parseDiffGitFallback = (
-  headerLine: string
-): { readonly aPath: string; readonly bPath: string } => {
+/** The new path in a `diff --git` line, for a file that has neither `+++` nor `rename to`. */
+const newPathFromHeader = (headerLine: string): string => {
   const rest = headerLine.slice("diff --git ".length)
   // Quoted form: "a/..." "b/..."
   if (rest.startsWith('"')) {
@@ -163,30 +162,16 @@ const parseDiffGitFallback = (
       if (rest[i] === '"') break
       i += 1
     }
-    const first = unquoteGitPath(rest.slice(0, i + 1), true)
-    const secondRaw = rest.slice(i + 1).trim()
-    const second = unquoteGitPath(secondRaw)
-    return {
-      aPath: stripDiffPrefix(first, "a/"),
-      bPath: stripDiffPrefix(second, "b/")
-    }
+    return stripDiffPrefix(unquoteGitPath(rest.slice(i + 1).trim()), "b/")
   }
+  // Without a rename both halves name the same file. A search for " b/" would also find a folder such as "plan b".
+  const half = rest.slice((rest.length + 1) / 2)
+  if (half.startsWith("b/") && rest === `a/${half.slice(2)} ${half}`)
+    return half.slice(2)
   const splitIdx = rest.lastIndexOf(" b/")
-  if (splitIdx !== -1) {
-    const aPart = rest.slice(0, splitIdx)
-    const bPart = rest.slice(splitIdx + 1)
-    return {
-      aPath: stripDiffPrefix(aPart, "a/"),
-      bPath: stripDiffPrefix(bPart, "b/")
-    }
-  }
-  const parts = rest.split(" ")
-  const aPart = parts[0] ?? ""
-  const bPart = parts[1] ?? aPart
-  return {
-    aPath: stripDiffPrefix(aPart, "a/"),
-    bPath: stripDiffPrefix(bPart, "b/")
-  }
+  if (splitIdx !== -1) return rest.slice(splitIdx + " b/".length)
+  const [aPart = "", bPart = aPart] = rest.split(" ")
+  return stripDiffPrefix(bPart, "b/")
 }
 
 export const parseUnifiedDiffByFile = (
@@ -210,9 +195,6 @@ export const parseUnifiedDiffByFile = (
   const results: Array<ExtractedFile> = []
 
   for (const section of sections) {
-    const firstLine = section[0] ?? ""
-    const fallback = parseDiffGitFallback(firstLine)
-
     let status: FileStatus = "modified"
     let minusPath: string | null = null
     let plusPath: string | null = null
@@ -276,8 +258,7 @@ export const parseUnifiedDiffByFile = (
       renameTo ??
       plusPath ??
       (status === "removed" ? minusPath : null) ??
-      fallback.bPath ??
-      fallback.aPath
+      newPathFromHeader(section[0] ?? "")
 
     const oldFilename =
       renameFrom ??
