@@ -148,10 +148,10 @@ const parseTopLevelCssRules = (css: string): ReadonlyArray<CssRuleBlock> => {
   while (i < len) {
     const braceIdx = cleaned.indexOf("{", i)
     if (braceIdx === -1) break
-    // A statement such as `@charset "utf-8";` has no braces, so it stands in front of the next selector.
+    // Statements such as `@charset "utf-8";` have no braces, so they stand in front of the next selector.
     const selector = cleaned
       .slice(i, braceIdx)
-      .replace(/^(?:\s*@[^;]*;)+/u, "")
+      .replace(/^\s*@.*;/su, "")
       .trim()
     let depth = 1
     let j = braceIdx + 1

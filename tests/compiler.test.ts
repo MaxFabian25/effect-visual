@@ -117,7 +117,8 @@ describe("checkStaticHtml", () => {
   test.each([
     "@layer base { body { min-height: 100vh; } }",
     "@container (width > 1px) { body { min-height: 100vh; } }",
-    '@charset "utf-8"; @layer base, page; body { min-height: 100vh; }'
+    '@charset "utf-8"; @layer base, page; body { min-height: 100vh; }',
+    '@import "data:text/css;base64,YQ=="; @media print { body { min-height: 100vh; } }'
   ])("finds a body rule in %s", (css) => {
     expect(checkStaticHtml(BASE_VALID_HTML("<p>Hi</p>", css))).toEqual([
       expect.stringContaining("viewport height (vh)")
