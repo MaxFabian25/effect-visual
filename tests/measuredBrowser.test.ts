@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -79,13 +79,9 @@ const withPage = async (
     })
   )
   const dir = await mkdtemp(join(tmpdir(), "ev-measured-"))
-  try {
-    const file = join(dir, "road.html")
-    await writeFile(file, html)
-    await check(file, html)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  const file = join(dir, "road.html")
+  await writeFile(file, html)
+  await check(file, html)
 }
 
 test("the CLI does not claim a browser check passed without agent-browser", () =>

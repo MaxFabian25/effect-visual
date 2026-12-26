@@ -309,17 +309,13 @@ const audit = async (
     checkHtmlFile(file, { browser: true })
 ) => {
   const dir = await mkdtemp(join(tmpdir(), "ev-explanation-"))
-  try {
-    const file = join(dir, "page.html")
-    const { html } = await Effect.runPromise(
-      compileVisualDocument(await PAGES[name]?.())
-    )
-    const planted = plant(html)
-    await writeFile(file, planted)
-    return await Effect.runPromise(browsers.withPermit(check(file)))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  const file = join(dir, "page.html")
+  const { html } = await Effect.runPromise(
+    compileVisualDocument(await PAGES[name]?.())
+  )
+  const planted = plant(html)
+  await writeFile(file, planted)
+  return await Effect.runPromise(browsers.withPermit(check(file)))
 }
 
 /** The page is opened at 360, 390 and 728 px, in light and dark. */
@@ -553,54 +549,50 @@ describe.skipIf(Bun.which("agent-browser") === null)(
             // Without this, the browser would open outside the folder of this run.
             { cwd: dir, env: process.env }
           )
-        try {
-          const input = join(
-            import.meta.dir,
-            "../examples/explanation-small.json"
-          )
-          const compiled = run("compile", "-i", input, "-o", "page.html")
-          expect(compiled.stdout.toString()).toMatch(
-            /It uses 2 of 2 sections and \d+ of 320 words\./u
-          )
-          const { exitCode, stdout } = run(
-            "check",
-            "page.html",
-            "--shots",
-            "new/pictures"
-          )
-          expect(exitCode, stdout.toString()).toBe(0)
-          const folder = join(dir, "new/pictures")
-          const files = [...(await readdir(folder))].sort()
-          expect(files).toEqual([
-            "page-390-dark.png",
-            "page-390-light.png",
-            "page-728-dark.png",
-            "page-728-light.png",
-            "page-print.pdf"
-          ])
-          const contents = await Promise.all(
-            files.map((file) => readFile(join(folder, file)))
-          )
-          const [narrowDark, narrow, wideDark, wide, pdf] = contents
-          // A PNG keeps its width and height as two numbers from byte 16.
-          for (const [picture, width] of [
-            [narrowDark, 390],
-            [narrow, 390],
-            [wideDark, 728],
-            [wide, 728]
-          ] as const) {
-            expect(picture?.readUInt32BE(16)).toBe(width)
-            expect(picture?.readUInt32BE(20)).toBeGreaterThan(1200)
-          }
-          expect(narrowDark?.equals(narrow ?? Buffer.alloc(0))).toBe(false)
-          expect(pdf?.subarray(0, 5).toString()).toBe("%PDF-")
-
-          const two = run("check", "a.html", "b.html", "--shots", "new")
-          expect(two.exitCode).toBe(1)
-          expect(two.stderr.toString()).toContain("one HTML file at a time")
-        } finally {
-          await rm(dir, { recursive: true, force: true })
+        const input = join(
+          import.meta.dir,
+          "../examples/explanation-small.json"
+        )
+        const compiled = run("compile", "-i", input, "-o", "page.html")
+        expect(compiled.stdout.toString()).toMatch(
+          /It uses 2 of 2 sections and \d+ of 320 words\./u
+        )
+        const { exitCode, stdout } = run(
+          "check",
+          "page.html",
+          "--shots",
+          "new/pictures"
+        )
+        expect(exitCode, stdout.toString()).toBe(0)
+        const folder = join(dir, "new/pictures")
+        const files = [...(await readdir(folder))].sort()
+        expect(files).toEqual([
+          "page-390-dark.png",
+          "page-390-light.png",
+          "page-728-dark.png",
+          "page-728-light.png",
+          "page-print.pdf"
+        ])
+        const contents = await Promise.all(
+          files.map((file) => readFile(join(folder, file)))
+        )
+        const [narrowDark, narrow, wideDark, wide, pdf] = contents
+        // A PNG keeps its width and height as two numbers from byte 16.
+        for (const [picture, width] of [
+          [narrowDark, 390],
+          [narrow, 390],
+          [wideDark, 728],
+          [wide, 728]
+        ] as const) {
+          expect(picture?.readUInt32BE(16)).toBe(width)
+          expect(picture?.readUInt32BE(20)).toBeGreaterThan(1200)
         }
+        expect(narrowDark?.equals(narrow ?? Buffer.alloc(0))).toBe(false)
+        expect(pdf?.subarray(0, 5).toString()).toBe("%PDF-")
+
+        const two = run("check", "a.html", "b.html", "--shots", "new")
+        expect(two.exitCode).toBe(1)
+        expect(two.stderr.toString()).toContain("one HTML file at a time")
       },
       TIMEOUT
     )

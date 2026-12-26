@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import {
@@ -17,11 +17,7 @@ const CLI = join(import.meta.dir, "../src/cli/index.ts")
 
 const inFolder = async (use: (dir: string) => Promise<void>) => {
   const dir = await mkdtemp(join(tmpdir(), "ev-pr-"))
-  try {
-    await use(dir)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  await use(dir)
 }
 
 const run = (command: ReadonlyArray<string>, cwd: string, path = "") => {
