@@ -1,0 +1,48 @@
+# Throwaway: runs the tests that need a browser for issue 38. This branch is deleted, never merged.
+name: Browser tests
+
+on:
+  push:
+    branches: [ci/38-browser-tests]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [1ab717b70178fcc4b6d4c593eb0d11d82db88299, 95840ac7ff832766bbcf877455d37fedf7f21451]
+        file:
+          - examples
+          - firstReadBrowser
+          - models
+          - measuredBrowser
+          - compiler
+          - chartBrowser
+          - explanationBrowser
+          - runFolder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          REF: ${{ matrix.ref }}
+        run: git checkout --detach "$(git rev-parse --verify --quiet "origin/$REF" || git rev-parse "$REF")"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - timeout-minutes: 4
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bun add -g --trust agent-browser@0.45.1
+          agent-browser install --with-deps
+          agent-browser --version
+      - env:
+          FILE: ${{ matrix.file }}
+        run: git log --oneline -1 && bun test "tests/$FILE.test.ts"
