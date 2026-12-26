@@ -61,6 +61,36 @@ describe("diffParser", () => {
     }
   })
 
+  test("hides imports, and keeps what only looks like one", () => {
+    const shown = (...lines: ReadonlyArray<string>) =>
+      parseDiff(
+        ["@@ -0,0 +1,9 @@", ...lines.map((line) => `+${line}`)].join("\n"),
+        { hideImports: true }
+      )
+        .rows.filter(isLine)
+        .filter((row) => row.kind === "add")
+        .map((row) => row.text)
+    const kept = [
+      "import.meta.hot?.accept()",
+      "import('./boot.js').then((m) => m.start())",
+      "use strict mode for all of this"
+    ]
+    expect(shown("import { a } from './a.js'", ...kept)).toEqual(kept)
+    expect(
+      shown(
+        "import os.path",
+        "import (",
+        'import . "fmt"',
+        "use std::collections::HashMap;",
+        "use crate::net::{Client, Server};",
+        "use std::io::*;",
+        "use std::fmt::Result as FmtResult;",
+        "use App\\Models\\User;",
+        "use function App\\helper;"
+      )
+    ).toEqual([])
+  })
+
   test("a comment without a line in the patch is handed back", () => {
     const patch = "@@ -10,1 +10,1 @@\n-a\n+b"
     const inside = { line: 10, side: "new", text: "Inside" } as const
@@ -221,6 +251,33 @@ describe("diffParser", () => {
       expect(row3.right.kind).toBe("add")
       expect(row3.right.text).toBe("const extra = 3")
     }
+  })
+
+  test.each([
+    ["rs", "fn f<'a>(x: &'a str) {}", "str", []],
+    [
+      "rs",
+      "let c = ['a', '\\n', '\\u{1F600}'];",
+      "str",
+      ["'a'", "'\\n'", "'\\u{1F600}'"]
+    ],
+    [
+      "css",
+      "a { background: url(https://x.test/a.png); color: red }",
+      "com",
+      []
+    ],
+    ["scss", "// why\na { color: red } // here", "com", ["// why", "// here"]],
+    ["sh", "if [ $# -gt ${#name} ]; then echo a#b; fi", "com", []],
+    ["sh", "# why\necho hi # here", "com", ["# why", "# here"]],
+    ["html", '<a title="a > b" href="x">', "type", ["title", "href"]],
+    ["html", "<p title=\"a>it's", "type", ["title"]]
+  ] as const)("colours %s: %s", (lang, code, kind, texts) => {
+    const tokens = tokenizeCode(code, lang)
+    expect(tokens.map((t) => t.text).join("")).toBe(code)
+    expect(tokens.filter((t) => t.kind === kind).map((t) => t.text)).toEqual([
+      ...texts
+    ])
   })
 
   test("syntax tokenizer preserves raw <img onerror=...> as plain text without HTML escaping", () => {
