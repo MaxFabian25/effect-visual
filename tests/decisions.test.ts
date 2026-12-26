@@ -167,7 +167,7 @@ test("decision plans must be reproducible with the displayed controls", async ()
   ).toBeUndefined()
 })
 
-test("the recommendation shows its numbers without floating-point noise", async () => {
+test("an output and the recommendation show their numbers without floating-point noise", async () => {
   const { html } = await Effect.runPromise(
     HtmlServer.renderToHtml(PlaygroundView, {
       block: PlaygroundBlockSchema.make({
@@ -177,7 +177,7 @@ test("the recommendation shows its numbers without floating-point noise", async 
             id: "n",
             min: 1,
             max: 3,
-            value: 1,
+            value: 3,
             label: "Boxes"
           })
         ],
@@ -197,6 +197,7 @@ test("the recommendation shows its numbers without floating-point noise", async 
       })
     })
   )
+  expect(html).toContain(">$3.3</dd>")
   expect(html).toContain(
     "The smallest increase is $0.3 for Three (3 boxes for $3.3)."
   )

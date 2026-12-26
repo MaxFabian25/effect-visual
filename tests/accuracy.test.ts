@@ -148,6 +148,7 @@ describe("Chart numbers", () => {
   test.each([
     [[0.1, 0.2, -0.3], undefined, "0"],
     [[1.234, 1.001], undefined, "2.235"],
+    [[500 / 12, 500 / 70], undefined, "48.8095238095238"],
     [[-2, -3], "$", "-$5"]
   ])(
     "a stacked bar of %j shows its exact total",
@@ -159,6 +160,27 @@ describe("Chart numbers", () => {
       expect((await texts({ series, unit })).at(-2)).toBe(total)
     }
   )
+
+  test("the totals of six stacked bars stay short enough for their slots", async () => {
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+    const third = 100 / 3
+    const labels = await texts({
+      unit: "$",
+      categories: months,
+      series: [
+        { name: "Rent", values: months.map(() => third) },
+        { name: "Power", values: [third, 1.5, 2, 2.5, 3, 3.5] }
+      ]
+    })
+    expect(labels.slice(-12).filter((_, i) => i % 2 === 0)).toEqual([
+      "$66.67",
+      "$34.83",
+      "$35.33",
+      "$35.83",
+      "$36.33",
+      "$36.83"
+    ])
+  })
 
   test("evenly spaced gridlines carry evenly spaced numbers", async () => {
     const labels = await texts({
