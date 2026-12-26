@@ -80,6 +80,7 @@ describe("diffParser", () => {
       shown(
         "import os.path",
         "import (",
+        'import . "fmt"',
         "use std::collections::HashMap;",
         "use crate::net::{Client, Server};",
         "use std::io::*;",
