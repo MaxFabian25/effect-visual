@@ -123,6 +123,27 @@ const renderCommentRows = <M>(
   )
 }
 
+const renderUnplacedComments = <M>(
+  h: Html.H<M>,
+  comments: ReadonlyArray<DiffComment>,
+  colSpan: number
+) =>
+  comments.length === 0
+    ? []
+    : [
+        h.tr
+          .class("ev-diff-hunk")
+          .children(
+            h.td
+              .attr("colspan", String(colSpan))
+              .children("Comments without a line in this diff")
+          ),
+        ...renderCommentRows(h, comments, colSpan)
+      ]
+
+const foldedText = (count: number) =>
+  `… ${String(count)} import ${count === 1 ? "line" : "lines"} folded`
+
 const renderUnifiedRows = <M>(
   h: Html.H<M>,
   rows: ReadonlyArray<DiffRow>,
@@ -135,9 +156,7 @@ const renderUnifiedRows = <M>(
           h.tr
             .class("ev-diff-hunk")
             .children(
-              h.td
-                .attr("colspan", "3")
-                .children(`… ${String(folded.count)} import lines folded`)
+              h.td.attr("colspan", "3").children(foldedText(folded.count))
             )
         ],
         Line: (line) => {
@@ -198,9 +217,7 @@ const renderSplitRows = <M>(
           h.tr
             .class("ev-diff-hunk")
             .children(
-              h.td
-                .attr("colspan", "4")
-                .children(`… ${String(folded.count)} import lines folded`)
+              h.td.attr("colspan", "4").children(foldedText(folded.count))
             )
         ],
         Hunk: (hunk) => [
@@ -392,7 +409,11 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
                   )
             ),
             h.div.class("ev-badges").children(
-              h.span.class("ev-badge").children(`${String(totalFiles)} files`),
+              h.span
+                .class("ev-badge")
+                .children(
+                  `${String(totalFiles)} ${totalFiles === 1 ? "file" : "files"}`
+                ),
               h.span
                 .class("ev-badge", "ev-badge-ok")
                 .children(`+${String(totalAdditions)}`),
@@ -562,6 +583,11 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
                           .class("ev-diff-table")
                           .children(
                             h.tbody.children(
+                              ...renderUnplacedComments(
+                                h,
+                                parsed.unplacedComments,
+                                model.view === "split" ? 4 : 3
+                              ),
                               ...(model.view === "split"
                                 ? renderSplitRows(
                                     h,

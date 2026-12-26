@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
@@ -177,6 +177,14 @@ describe("parsePrRef", () => {
     })
   })
 
+  test("refuses a URL and a repository that contradict each other", () => {
+    const url = "https://github.com/example/shop/pull/42"
+    expect(Effect.runSync(parsePrRef(url, "Example/Shop")).number).toBe(42)
+    expect(Effect.runSync(Effect.flip(parsePrRef(url, "a/b"))).message).toBe(
+      "The URL names example/shop, but --repo names a/b."
+    )
+  })
+
   test("rejects malformed PR refs", () => {
     const exit = Effect.runSyncExit(parsePrRef("not-a-pr"))
     expect(exit._tag).toBe("Failure")
@@ -221,6 +229,35 @@ describe("CLI basic commands", () => {
   test("schema and --help succeed with exit code 0", async () => {
     expect(await Effect.runPromise(runCli(["schema"]))).toBe(0)
     expect(await Effect.runPromise(runCli(["--help"]))).toBe(0)
+  })
+
+  test("a title may start with a minus, and a forgotten one is still named", async () => {
+    const failure = async (...title: ReadonlyArray<string>) => {
+      const input = ["-i", "missing.json", "-o", "page.html"]
+      const error = await Effect.runPromise(
+        Effect.flip(runCli(["compile", "--title", ...title, ...input]))
+      )
+      return error.message
+    }
+    expect(await failure("-40 °C: does it start?")).toContain(
+      "Failed to read missing.json"
+    )
+    expect(await failure()).toBe("Missing value for --title.")
+    expect(await failure("--check")).toBe("Missing value for --title.")
+  })
+
+  test("--shots announces no pictures for a page that isn't there", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ev-shots-"))
+    const cli = path.resolve(import.meta.dirname, "../src/cli/index.ts")
+    const old = path.join(dir, "pictures/missing-390-light.png")
+    await Bun.write(old, "a picture of an earlier check")
+    await utimes(old, 0, 0)
+    const { exitCode, stdout } = Bun.spawnSync(
+      [process.execPath, cli, "check", "missing.html", "--shots", "pictures"],
+      { cwd: dir }
+    )
+    expect(exitCode).toBe(1)
+    expect(stdout.toString()).toBe("")
   })
 
   test("schema prints one part, and names the parts for an unknown one", async () => {
