@@ -495,7 +495,9 @@ const renderChartSvg = (
     })
     const exactTotals = totals.map((v) => formatMeasurement(v, block.unit))
     // A third of 100 has no end, so an exact total can be wider than its slot.
-    const totalLabels = exactTotals.every((text) => textWidth(text) <= slotW)
+    const totalLabels = exactTotals.every(
+      (text) => textWidth(text.replace(/\d/g, "0")) <= slotW
+    )
       ? exactTotals
       : totals.map((v) => formatNumber(v, block.unit))
 
