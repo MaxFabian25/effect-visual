@@ -14,6 +14,7 @@ import type {
   PrWorkbenchBlock
 } from "../schema/blocks.js"
 import { GraphView } from "./GraphView.js"
+import { checklistItems } from "./helpers.js"
 import { renderSyntaxTokens } from "./PanelView.js"
 
 const parsedDiffCache = new Map<string, ReturnType<typeof parseDiff>>()
@@ -569,8 +570,7 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
                   "Reviewed"
                 )
               ),
-              isOpen &&
-                parsed !== undefined &&
+              parsed !== undefined &&
                 h.div
                   .class("ev-card-body")
                   .children(
@@ -608,16 +608,7 @@ export const PrWorkbenchView = PrWorkbenchDef.make({
             h.ul
               .class("ev-checklist")
               .attr("style", "margin-top: 10px")
-              .children(
-                ...block.checklist.map((item) =>
-                  h.li.children(
-                    h.label.children(
-                      h.input.attr("type", "checkbox"),
-                      h.span.children(item)
-                    )
-                  )
-                )
-              )
+              .children(...checklistItems(h, block.checklist))
           )
       )
   }

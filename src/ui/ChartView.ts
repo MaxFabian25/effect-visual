@@ -14,21 +14,11 @@ import {
   difference,
   formatDifference,
   formatMeasurement,
-  formatNumber
+  formatNumber,
+  panelHeading,
+  seriesColor
 } from "./helpers.js"
 import { ScenarioCopy } from "./ScenarioCopy.js"
-
-const CHART_COLORS: ReadonlyArray<string> = [
-  "var(--ev-chart-1)",
-  "var(--ev-chart-2)",
-  "var(--ev-chart-3)",
-  "var(--ev-chart-4)",
-  "var(--ev-chart-5)",
-  "var(--ev-chart-6)"
-]
-
-const seriesColor = (index: number): string =>
-  CHART_COLORS[index % CHART_COLORS.length] ?? "var(--ev-chart-1)"
 
 const ChartPropsSchema = Schema.Struct({
   block: ChartBlockSchema,
@@ -340,6 +330,43 @@ const renderChartSvg = (
   const plotW = width - padL - padR
   const plotH = height - padT - padB
   const slotW = plotW / catCount
+  const scaleY =
+    ({ min, max }: ReturnType<typeof niceBounds>) =>
+    (v: number) =>
+      padT + plotH - ((v - min) / (max - min || 1)) * plotH
+  const gridlines = (
+    ticks: ReturnType<typeof buildTicks>,
+    mapY: (v: number) => number
+  ) =>
+    ticks.map(({ value, label }) => {
+      const y = mapY(value)
+      return h.g.children(
+        h.line.attrs({
+          x1: String(padL),
+          y1: String(y),
+          x2: String(width - padR),
+          y2: String(y),
+          stroke: "var(--ev-hairline)",
+          "stroke-width": "1"
+        }),
+        h.svgText
+          .attrs({
+            x: String(padL - 8),
+            y: String(y + 4),
+            "text-anchor": "end",
+            "font-size": "12",
+            fill: "var(--ev-fg-muted)"
+          })
+          .children(label)
+      )
+    })
+  const svg = h.svg.attrs({
+    width: String(width),
+    height: String(height),
+    viewBox: `0 0 ${String(width)} ${String(height)}`,
+    role: "img",
+    "aria-label": block.ariaLabel
+  })
 
   if (block.chartType === "waterfall") {
     const primary = series[0]
@@ -361,115 +388,85 @@ const renderChartSvg = (
       steps.push({ cat, start, end, delta, isFirst: idx === 0 })
     })
     const allVals = [...steps.flatMap((s) => [s.start, s.end]), ...refValues]
-    const { min, max } = niceBounds(allVals, true)
-    const mapY = (v: number): number =>
-      padT + plotH - ((v - min) / (max - min || 1)) * plotH
-    const ticks = buildTicks(min, max, block.unit)
+    const bounds = niceBounds(allVals, true)
+    const mapY = scaleY(bounds)
+    const ticks = buildTicks(bounds.min, bounds.max, block.unit)
 
-    return h.svg
-      .attrs({
-        width: String(width),
-        height: String(height),
-        viewBox: `0 0 ${String(width)} ${String(height)}`,
-        role: "img",
-        "aria-label": block.ariaLabel
-      })
-      .children(
-        ...ticks.map(({ value, label }) => {
-          const y = mapY(value)
-          return h.g.children(
-            h.line.attrs({
-              x1: String(padL),
-              y1: String(y),
-              x2: String(width - padR),
-              y2: String(y),
-              stroke: "var(--ev-hairline)",
-              "stroke-width": "1"
-            }),
-            h.svgText
-              .attrs({
-                x: String(padL - 8),
-                y: String(y + 4),
-                "text-anchor": "end",
-                "font-size": "12",
-                fill: "var(--ev-fg-muted)"
-              })
-              .children(label)
-          )
-        }),
-        renderReferenceLineY(h, block, mapY, padL, width - padR),
-        ...steps.map((step, idx) => {
-          const barW = Math.min(54, slotW * 0.62)
-          const cx = padL + idx * slotW + slotW / 2
-          const y1 = mapY(step.start)
-          const y2 = mapY(step.end)
-          const topY = Math.min(y1, y2)
-          const barH = Math.abs(y2 - y1)
-          const isActive = activeIndex === idx
-          const fill = step.isFirst
-            ? seriesColor(0)
-            : step.delta >= 0
-              ? seriesColor(1)
-              : seriesColor(2)
-          const prevStep = idx > 0 ? steps[idx - 1] : undefined
-          const prevRightX =
-            prevStep !== undefined
-              ? padL + (idx - 1) * slotW + slotW / 2 + barW / 2
-              : undefined
+    return svg.children(
+      ...gridlines(ticks, mapY),
+      renderReferenceLineY(h, block, mapY, padL, width - padR),
+      ...steps.map((step, idx) => {
+        const barW = Math.min(54, slotW * 0.62)
+        const cx = padL + idx * slotW + slotW / 2
+        const y1 = mapY(step.start)
+        const y2 = mapY(step.end)
+        const topY = Math.min(y1, y2)
+        const barH = Math.abs(y2 - y1)
+        const isActive = activeIndex === idx
+        const fill = step.isFirst
+          ? seriesColor(0)
+          : step.delta >= 0
+            ? seriesColor(1)
+            : seriesColor(2)
+        const prevStep = idx > 0 ? steps[idx - 1] : undefined
+        const prevRightX =
+          prevStep !== undefined
+            ? padL + (idx - 1) * slotW + slotW / 2 + barW / 2
+            : undefined
 
-          return h.g
-            .attrs({ "data-category": step.cat, style: "cursor: pointer" })
-            .on("pointerenter", ChartMessage.Preview({ index: idx }))
-            .on("click", ChartMessage.SelectPoint({ index: idx }))
-            .children(
-              prevRightX !== undefined &&
-                h.line.attrs({
-                  x1: String(prevRightX),
-                  y1: String(y1),
-                  x2: String(cx - barW / 2),
-                  y2: String(y1),
-                  stroke: "var(--ev-border-strong)",
-                  "stroke-width": "1",
-                  "stroke-dasharray": "3 3"
+        return h.g
+          .attrs({ "data-category": step.cat, style: "cursor: pointer" })
+          .on("pointerenter", ChartMessage.Preview({ index: idx }))
+          .on("click", ChartMessage.SelectPoint({ index: idx }))
+          .children(
+            prevRightX !== undefined &&
+              h.line.attrs({
+                x1: String(prevRightX),
+                y1: String(y1),
+                x2: String(cx - barW / 2),
+                y2: String(y1),
+                stroke: "var(--ev-border-strong)",
+                "stroke-width": "1",
+                "stroke-dasharray": "3 3"
+              }),
+            step.delta === 0
+              ? zeroMark(h, cx - barW / 2, barW, topY, "var(--ev-fg)")
+              : h.rect.attrs({
+                  x: String(cx - barW / 2),
+                  y: String(topY),
+                  width: String(barW),
+                  height: String(barH),
+                  fill,
+                  stroke: isActive ? "var(--ev-fg)" : "none",
+                  "stroke-width": isActive ? "2" : "0"
                 }),
-              step.delta === 0
-                ? zeroMark(h, cx - barW / 2, barW, topY, "var(--ev-fg)")
-                : h.rect.attrs({
-                    x: String(cx - barW / 2),
-                    y: String(topY),
-                    width: String(barW),
-                    height: String(barH),
-                    fill,
-                    stroke: isActive ? "var(--ev-fg)" : "none",
-                    "stroke-width": isActive ? "2" : "0"
-                  }),
-              categories.length <= 10 &&
-                h.svgText
-                  .attrs({
-                    x: String(cx),
-                    y: String(topY - 6),
-                    "text-anchor": "middle",
-                    "font-size": "12",
-                    "font-weight": "500",
-                    fill: "var(--ev-fg)"
-                  })
-                  .children(
-                    step.isFirst
-                      ? formatMeasurement(step.delta, block.unit)
-                      : formatDifference(step.delta, block.unit, "compact")
-                  ),
+            categories.length <= 10 &&
               h.svgText
                 .attrs({
                   x: String(cx),
-                  y: String(height - 14),
+                  y: String(topY - 6),
                   "text-anchor": "middle",
                   "font-size": "12",
-                  fill: "var(--ev-fg-muted)"
+                  "font-weight": "500",
+                  fill: "var(--ev-fg)"
                 })
-                .children(step.cat)
-            )
-        })
-      )
+                .children(
+                  step.isFirst
+                    ? formatMeasurement(step.delta, block.unit)
+                    : formatDifference(step.delta, block.unit, "compact")
+                ),
+            h.svgText
+              .attrs({
+                x: String(cx),
+                y: String(height - 14),
+                "text-anchor": "middle",
+                "font-size": "12",
+                fill: "var(--ev-fg-muted)"
+              })
+              .children(step.cat)
+          )
+      })
+    )
   }
 
   if (block.chartType === "stacked") {
@@ -479,13 +476,9 @@ const renderChartSvg = (
     const negTotals = categories.map((_, idx) =>
       series.reduce((sum, s) => sum + Math.min(0, s.values[idx] ?? 0), 0)
     )
-    const { min, max } = niceBounds(
-      [...posTotals, ...negTotals, ...refValues],
-      true
-    )
-    const mapY = (v: number): number =>
-      padT + plotH - ((v - min) / (max - min || 1)) * plotH
-    const ticks = buildTicks(min, max, block.unit)
+    const bounds = niceBounds([...posTotals, ...negTotals, ...refValues], true)
+    const mapY = scaleY(bounds)
+    const ticks = buildTicks(bounds.min, bounds.max, block.unit)
     const barW = Math.min(56, slotW * 0.6)
     const totals = categories.map((_, idx) => {
       const values = series.map((s) => s.values[idx])
@@ -501,319 +494,58 @@ const renderChartSvg = (
       ? exactTotals
       : totals.map((v) => formatNumber(v, block.unit))
 
-    return h.svg
-      .attrs({
-        width: String(width),
-        height: String(height),
-        viewBox: `0 0 ${String(width)} ${String(height)}`,
-        role: "img",
-        "aria-label": block.ariaLabel
-      })
-      .children(
-        ...ticks.map(({ value, label }) => {
-          const y = mapY(value)
-          return h.g.children(
-            h.line.attrs({
-              x1: String(padL),
-              y1: String(y),
-              x2: String(width - padR),
-              y2: String(y),
-              stroke: "var(--ev-hairline)",
-              "stroke-width": "1"
-            }),
-            h.svgText
-              .attrs({
-                x: String(padL - 8),
-                y: String(y + 4),
-                "text-anchor": "end",
-                "font-size": "12",
-                fill: "var(--ev-fg-muted)"
-              })
-              .children(label)
-          )
-        }),
-        renderReferenceLineY(h, block, mapY, padL, width - padR),
-        ...categories.map((cat, cIdx) => {
-          const cx = padL + cIdx * slotW + slotW / 2
-          const isActive = activeIndex === cIdx
-          let posAcc = 0
-          let negAcc = 0
-          const rects = series.map((s, sIdx) => {
-            const v = s.values[cIdx]
-            if (typeof v !== "number") return false as const
-            const base = v >= 0 ? posAcc : negAcc
-            const next = base + v
-            if (v >= 0) posAcc = next
-            else negAcc = next
-            const yTop = mapY(Math.max(base, next))
-            const yBot = mapY(Math.min(base, next))
-            if (v === 0)
-              return zeroMark(
-                h,
-                cx - barW / 2,
-                barW,
-                yTop,
-                isActive ? "var(--ev-fg)" : seriesColor(sIdx)
-              )
-            return h.rect.attrs({
-              x: String(cx - barW / 2),
-              y: String(yTop),
-              width: String(barW),
-              height: String(yBot - yTop),
-              fill: seriesColor(sIdx),
-              stroke: isActive ? "var(--ev-fg)" : "var(--ev-code-bg)",
-              "stroke-width": isActive ? "1.5" : "0.75"
-            })
-          })
-          return h.g
-            .attrs({ "data-category": cat, style: "cursor: pointer" })
-            .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
-            .on("click", ChartMessage.SelectPoint({ index: cIdx }))
-            .children(
-              ...rects,
-              categories.length <= 10 &&
-                h.svgText
-                  .attrs({
-                    x: String(cx),
-                    y: String(mapY(posAcc) - 6),
-                    "text-anchor": "middle",
-                    "font-size": "12",
-                    "font-weight": "500",
-                    fill: "var(--ev-fg)"
-                  })
-                  .children(totalLabels[cIdx]),
-              h.svgText
-                .attrs({
-                  x: String(cx),
-                  y: String(height - 14),
-                  "text-anchor": "middle",
-                  "font-size": "12",
-                  fill: "var(--ev-fg-muted)"
-                })
-                .children(cat)
-            )
-        })
-      )
-  }
-
-  const allSeriesVals = series.flatMap((s) =>
-    s.values.filter((v) => v !== null)
-  )
-  const includeZero =
-    block.chartType === "bar" ||
-    block.chartType === "grouped" ||
-    block.chartType === "area"
-  const { min, max } = niceBounds([...allSeriesVals, ...refValues], includeZero)
-  const mapY = (v: number): number =>
-    padT + plotH - ((v - min) / (max - min || 1)) * plotH
-  const zeroY = mapY(0)
-  const ticks =
-    labelledBars || sparkline ? [] : buildTicks(min, max, block.unit)
-
-  if (block.chartType === "line" || block.chartType === "area" || sparkline) {
-    const axis = trendAxis(block, padL, plotW)
-    const baselineY = sparkline ? padT + plotH : zeroY
-
-    return h.svg
-      .attrs({
-        width: String(width),
-        height: String(height),
-        viewBox: `0 0 ${String(width)} ${String(height)}`,
-        role: "img",
-        "aria-label": block.ariaLabel
-      })
-      .children(
-        ...ticks.map(({ value, label }) => {
-          const y = mapY(value)
-          return h.g.children(
-            h.line.attrs({
-              x1: String(padL),
-              y1: String(y),
-              x2: String(width - padR),
-              y2: String(y),
-              stroke: "var(--ev-hairline)",
-              "stroke-width": "1"
-            }),
-            h.svgText
-              .attrs({
-                x: String(padL - 8),
-                y: String(y + 4),
-                "text-anchor": "end",
-                "font-size": "12",
-                fill: "var(--ev-fg-muted)"
-              })
-              .children(label)
-          )
-        }),
-        renderReferenceLineY(h, block, mapY, padL, width - padR),
-        ...series.flatMap((s, sIdx) => {
-          const color = seriesColor(sIdx)
-          return trendSegments(axis, s, mapY).map((points) => {
-            const first = points[0]
-            const last = points.at(-1)
-            if (!first || !last) return false as const
-            const line = points
-              .map(({ x, y }, i) => `${i === 0 ? "M" : "L"} ${x} ${y}`)
-              .join(" ")
-            return h.g.children(
-              points.length > 1 &&
-                block.chartType !== "line" &&
-                h.path.attrs({
-                  d: `${line} L ${last.x} ${baselineY} L ${first.x} ${baselineY} Z`,
-                  fill: color,
-                  "fill-opacity": "0.2"
-                }),
-              points.length > 1 &&
-                h.path.attrs({
-                  d: line,
-                  fill: "none",
-                  stroke: color,
-                  "stroke-width": "2.25",
-                  "stroke-linecap": "round",
-                  "stroke-linejoin": "round"
-                }),
-              ...points.map(({ x, y, label, index }) => {
-                const isActive = activeIndex === index
-                return h.circle
-                  .attrs({
-                    cx: String(x),
-                    cy: String(y),
-                    r: isActive ? "6.5" : sparkline ? "3.5" : "4.5",
-                    fill: isActive ? "var(--ev-fg)" : color,
-                    stroke: "var(--ev-code-bg)",
-                    "stroke-width": "1.5",
-                    "data-category": label,
-                    "data-index": String(index),
-                    "data-series": String(sIdx),
-                    style: "cursor: pointer"
-                  })
-                  .on("pointerenter", ChartMessage.Preview({ index }))
-                  .on("click", ChartMessage.SelectPoint({ index }))
-              }),
-              sparkline &&
-                series.length === 1 &&
-                last.index === categories.length - 1 &&
-                h.svgText
-                  .attrs({
-                    x: String(last.x + 10),
-                    y: String(last.y + 4),
-                    "text-anchor": "start",
-                    "font-size": "13",
-                    "font-weight": "600",
-                    fill: "var(--ev-fg)"
-                  })
-                  .children(formatMeasurement(last.value, block.unit))
-            )
-          })
-        }),
-        ...(sparkline ? [] : trendTicks(axis, width)).map(
-          ({ x, label, index, anchor }) =>
-            h.svgText
-              .attrs({
-                x: String(x),
-                y: String(height - 14),
-                "data-index": String(index),
-                "text-anchor": anchor,
-                "font-size": "12",
-                fill: "var(--ev-fg-muted)"
-              })
-              .children(label)
-        )
-      )
-  }
-
-  const seriesCount = Math.max(1, series.length)
-  const groupW = Math.min(slotW * 0.76, seriesCount * 42)
-  const barGap = seriesCount > 1 ? Math.min(4, groupW / (seriesCount * 3)) : 0
-  const barW = (groupW - barGap * (seriesCount - 1)) / seriesCount
-
-  return h.svg
-    .attrs({
-      width: String(width),
-      height: String(height),
-      viewBox: `0 0 ${String(width)} ${String(height)}`,
-      role: "img",
-      "aria-label": block.ariaLabel
-    })
-    .children(
-      ...ticks.map(({ value, label }) => {
-        const y = mapY(value)
-        return h.g.children(
-          h.line.attrs({
-            x1: String(padL),
-            y1: String(y),
-            x2: String(width - padR),
-            y2: String(y),
-            stroke: "var(--ev-hairline)",
-            "stroke-width": "1"
-          }),
-          h.svgText
-            .attrs({
-              x: String(padL - 8),
-              y: String(y + 4),
-              "text-anchor": "end",
-              "font-size": "12",
-              fill: "var(--ev-fg-muted)"
-            })
-            .children(label)
-        )
-      }),
-      labelledBars &&
-        h.line.attrs({
-          x1: String(padL),
-          y1: String(zeroY),
-          x2: String(width - padR),
-          y2: String(zeroY),
-          stroke: "var(--ev-border-strong)"
-        }),
+    return svg.children(
+      ...gridlines(ticks, mapY),
       renderReferenceLineY(h, block, mapY, padL, width - padR),
       ...categories.map((cat, cIdx) => {
         const cx = padL + cIdx * slotW + slotW / 2
-        const groupStart = cx - groupW / 2
         const isActive = activeIndex === cIdx
+        let posAcc = 0
+        let negAcc = 0
+        const rects = series.map((s, sIdx) => {
+          const v = s.values[cIdx]
+          if (typeof v !== "number") return false as const
+          const base = v >= 0 ? posAcc : negAcc
+          const next = base + v
+          if (v >= 0) posAcc = next
+          else negAcc = next
+          const yTop = mapY(Math.max(base, next))
+          const yBot = mapY(Math.min(base, next))
+          if (v === 0)
+            return zeroMark(
+              h,
+              cx - barW / 2,
+              barW,
+              yTop,
+              isActive ? "var(--ev-fg)" : seriesColor(sIdx)
+            )
+          return h.rect.attrs({
+            x: String(cx - barW / 2),
+            y: String(yTop),
+            width: String(barW),
+            height: String(yBot - yTop),
+            fill: seriesColor(sIdx),
+            stroke: isActive ? "var(--ev-fg)" : "var(--ev-code-bg)",
+            "stroke-width": isActive ? "1.5" : "0.75"
+          })
+        })
         return h.g
           .attrs({ "data-category": cat, style: "cursor: pointer" })
           .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
           .on("click", ChartMessage.SelectPoint({ index: cIdx }))
           .children(
-            ...series.map((s, sIdx) => {
-              const v = s.values[cIdx]
-              if (typeof v !== "number") return false as const
-              const yVal = mapY(v)
-              const topY = Math.min(zeroY, yVal)
-              const barH = Math.abs(yVal - zeroY)
-              const bx = groupStart + sIdx * (barW + barGap)
-              return h.g.children(
-                v === 0
-                  ? zeroMark(
-                      h,
-                      bx,
-                      barW,
-                      topY,
-                      isActive ? "var(--ev-fg)" : seriesColor(sIdx)
-                    )
-                  : h.rect.attrs({
-                      x: String(bx),
-                      y: String(topY),
-                      width: String(barW),
-                      height: String(barH),
-                      fill: seriesColor(sIdx),
-                      stroke: isActive ? "var(--ev-fg)" : "none",
-                      "stroke-width": isActive ? "2" : "0"
-                    }),
-                labelledBars &&
-                  h.svgText
-                    .attrs({
-                      x: String(bx + barW / 2),
-                      y: String(topY - 6),
-                      "text-anchor": "middle",
-                      "font-size": "12",
-                      "font-weight": "500",
-                      fill: "var(--ev-fg)"
-                    })
-                    .children(formatMeasurement(v, block.unit))
-              )
-            }),
+            ...rects,
+            categories.length <= 10 &&
+              h.svgText
+                .attrs({
+                  x: String(cx),
+                  y: String(mapY(posAcc) - 6),
+                  "text-anchor": "middle",
+                  "font-size": "12",
+                  "font-weight": "500",
+                  fill: "var(--ev-fg)"
+                })
+                .children(totalLabels[cIdx]),
             h.svgText
               .attrs({
                 x: String(cx),
@@ -826,6 +558,181 @@ const renderChartSvg = (
           )
       })
     )
+  }
+
+  const allSeriesVals = series.flatMap((s) =>
+    s.values.filter((v) => v !== null)
+  )
+  const includeZero =
+    block.chartType === "bar" ||
+    block.chartType === "grouped" ||
+    block.chartType === "area"
+  const bounds = niceBounds([...allSeriesVals, ...refValues], includeZero)
+  const mapY = scaleY(bounds)
+  const zeroY = mapY(0)
+  const ticks =
+    labelledBars || sparkline
+      ? []
+      : buildTicks(bounds.min, bounds.max, block.unit)
+
+  if (block.chartType === "line" || block.chartType === "area" || sparkline) {
+    const axis = trendAxis(block, padL, plotW)
+    const baselineY = sparkline ? padT + plotH : zeroY
+
+    return svg.children(
+      ...gridlines(ticks, mapY),
+      renderReferenceLineY(h, block, mapY, padL, width - padR),
+      ...series.flatMap((s, sIdx) => {
+        const color = seriesColor(sIdx)
+        return trendSegments(axis, s, mapY).map((points) => {
+          const first = points[0]
+          const last = points.at(-1)
+          if (!first || !last) return false as const
+          const line = points
+            .map(({ x, y }, i) => `${i === 0 ? "M" : "L"} ${x} ${y}`)
+            .join(" ")
+          return h.g.children(
+            points.length > 1 &&
+              block.chartType !== "line" &&
+              h.path.attrs({
+                d: `${line} L ${last.x} ${baselineY} L ${first.x} ${baselineY} Z`,
+                fill: color,
+                "fill-opacity": "0.2"
+              }),
+            points.length > 1 &&
+              h.path.attrs({
+                d: line,
+                fill: "none",
+                stroke: color,
+                "stroke-width": "2.25",
+                "stroke-linecap": "round",
+                "stroke-linejoin": "round"
+              }),
+            ...points.map(({ x, y, label, index }) => {
+              const isActive = activeIndex === index
+              return h.circle
+                .attrs({
+                  cx: String(x),
+                  cy: String(y),
+                  r: isActive ? "6.5" : sparkline ? "3.5" : "4.5",
+                  fill: isActive ? "var(--ev-fg)" : color,
+                  stroke: "var(--ev-code-bg)",
+                  "stroke-width": "1.5",
+                  "data-category": label,
+                  "data-index": String(index),
+                  "data-series": String(sIdx),
+                  style: "cursor: pointer"
+                })
+                .on("pointerenter", ChartMessage.Preview({ index }))
+                .on("click", ChartMessage.SelectPoint({ index }))
+            }),
+            sparkline &&
+              series.length === 1 &&
+              last.index === categories.length - 1 &&
+              h.svgText
+                .attrs({
+                  x: String(last.x + 10),
+                  y: String(last.y + 4),
+                  "text-anchor": "start",
+                  "font-size": "13",
+                  "font-weight": "600",
+                  fill: "var(--ev-fg)"
+                })
+                .children(formatMeasurement(last.value, block.unit))
+          )
+        })
+      }),
+      ...(sparkline ? [] : trendTicks(axis, width)).map(
+        ({ x, label, index, anchor }) =>
+          h.svgText
+            .attrs({
+              x: String(x),
+              y: String(height - 14),
+              "data-index": String(index),
+              "text-anchor": anchor,
+              "font-size": "12",
+              fill: "var(--ev-fg-muted)"
+            })
+            .children(label)
+      )
+    )
+  }
+
+  const seriesCount = Math.max(1, series.length)
+  const groupW = Math.min(slotW * 0.76, seriesCount * 42)
+  const barGap = seriesCount > 1 ? Math.min(4, groupW / (seriesCount * 3)) : 0
+  const barW = (groupW - barGap * (seriesCount - 1)) / seriesCount
+
+  return svg.children(
+    ...gridlines(ticks, mapY),
+    labelledBars &&
+      h.line.attrs({
+        x1: String(padL),
+        y1: String(zeroY),
+        x2: String(width - padR),
+        y2: String(zeroY),
+        stroke: "var(--ev-border-strong)"
+      }),
+    renderReferenceLineY(h, block, mapY, padL, width - padR),
+    ...categories.map((cat, cIdx) => {
+      const cx = padL + cIdx * slotW + slotW / 2
+      const groupStart = cx - groupW / 2
+      const isActive = activeIndex === cIdx
+      return h.g
+        .attrs({ "data-category": cat, style: "cursor: pointer" })
+        .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
+        .on("click", ChartMessage.SelectPoint({ index: cIdx }))
+        .children(
+          ...series.map((s, sIdx) => {
+            const v = s.values[cIdx]
+            if (typeof v !== "number") return false as const
+            const yVal = mapY(v)
+            const topY = Math.min(zeroY, yVal)
+            const barH = Math.abs(yVal - zeroY)
+            const bx = groupStart + sIdx * (barW + barGap)
+            return h.g.children(
+              v === 0
+                ? zeroMark(
+                    h,
+                    bx,
+                    barW,
+                    topY,
+                    isActive ? "var(--ev-fg)" : seriesColor(sIdx)
+                  )
+                : h.rect.attrs({
+                    x: String(bx),
+                    y: String(topY),
+                    width: String(barW),
+                    height: String(barH),
+                    fill: seriesColor(sIdx),
+                    stroke: isActive ? "var(--ev-fg)" : "none",
+                    "stroke-width": isActive ? "2" : "0"
+                  }),
+              labelledBars &&
+                h.svgText
+                  .attrs({
+                    x: String(bx + barW / 2),
+                    y: String(topY - 6),
+                    "text-anchor": "middle",
+                    "font-size": "12",
+                    "font-weight": "500",
+                    fill: "var(--ev-fg)"
+                  })
+                  .children(formatMeasurement(v, block.unit))
+            )
+          }),
+          h.svgText
+            .attrs({
+              x: String(cx),
+              y: String(height - 14),
+              "text-anchor": "middle",
+              "font-size": "12",
+              fill: "var(--ev-fg-muted)"
+            })
+            .children(cat)
+        )
+    })
+  )
 }
 
 export const ChartView = ChartDef.make({
@@ -1001,17 +908,6 @@ export const ChartView = ChartDef.make({
 
     return h.section
       .class("ev-panel")
-      .children(
-        h.div
-          .class("ev-panel-head")
-          .children(
-            h.div.children(
-              h.h2.class("ev-title").children(block.title),
-              block.subtitle !== undefined &&
-                h.p.class("ev-sub").children(block.subtitle)
-            )
-          ),
-        ...chartBody
-      )
+      .children(panelHeading(h, block), ...chartBody)
   }
 })

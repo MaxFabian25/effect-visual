@@ -129,6 +129,25 @@ export const VisualApp = VisualAppDef.make({
     const { doc } = h.props
     const isStandalone = doc.mode === "standalone"
     const { context } = doc
+    const choices = <Id extends string>(
+      label: string,
+      options: ReadonlyArray<{ readonly id: Id; readonly label: string }>,
+      current: Id,
+      select: (id: Id) => typeof VisualAppMessage.Type
+    ) =>
+      h.div
+        .class("ev-seg")
+        .attrs({ role: "group", "aria-label": label })
+        .children(
+          ...options.map((option) =>
+            h.button
+              .class("ev-btn")
+              .attr("type", "button")
+              .attr("aria-pressed", current === option.id ? "true" : "false")
+              .on("click", select(option.id))
+              .children(option.label)
+          )
+        )
 
     return h.div
       .class("ev-root")
@@ -175,46 +194,16 @@ export const VisualApp = VisualAppDef.make({
               c.root(h.div.class("ev-appearance")).children(
                 c.trigger(h.button.class("ev-action")).children("Appearance"),
                 c.panel(h.div.class("ev-standalone-bar"))?.children(
-                  h.div
-                    .class("ev-seg")
-                    .attrs({ role: "group", "aria-label": "Colour scheme" })
-                    .children(
-                      ...COLOR_SCHEMES.map((scheme) =>
-                        h.button
-                          .class("ev-btn")
-                          .attr("type", "button")
-                          .attr(
-                            "aria-pressed",
-                            model.colorScheme === scheme.id ? "true" : "false"
-                          )
-                          .on(
-                            "click",
-                            VisualAppMessage.SetColorScheme({
-                              colorScheme: scheme.id
-                            })
-                          )
-                          .children(scheme.label)
-                      )
-                    ),
-                  h.div
-                    .class("ev-seg")
-                    .attrs({ role: "group", "aria-label": "Palette" })
-                    .children(
-                      ...STYLE_PRESETS.map((preset) =>
-                        h.button
-                          .class("ev-btn")
-                          .attr("type", "button")
-                          .attr(
-                            "aria-pressed",
-                            model.style === preset.id ? "true" : "false"
-                          )
-                          .on(
-                            "click",
-                            VisualAppMessage.SetStyle({ style: preset.id })
-                          )
-                          .children(preset.label)
-                      )
-                    )
+                  choices(
+                    "Colour scheme",
+                    COLOR_SCHEMES,
+                    model.colorScheme,
+                    (colorScheme) =>
+                      VisualAppMessage.SetColorScheme({ colorScheme })
+                  ),
+                  choices("Palette", STYLE_PRESETS, model.style, (style) =>
+                    VisualAppMessage.SetStyle({ style })
+                  )
                 )
               )
           })

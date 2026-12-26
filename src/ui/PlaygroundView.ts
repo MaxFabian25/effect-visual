@@ -13,6 +13,7 @@ import type {
   PlaygroundBlock,
   PlaygroundOutput
 } from "../schema/blocks.js"
+import { analysisHeading } from "./AnalysisView.js"
 import { ChartView } from "./ChartView.js"
 import { ScenarioCopy } from "./ScenarioCopy.js"
 import {
@@ -70,7 +71,6 @@ const formatOutput = (
   output: PlaygroundOutput,
   value: number
 ): { readonly text: string; readonly cls: string | false } => {
-  if (!Number.isFinite(value)) return { text: "—", cls: false }
   if (output.format === "delta") {
     const cls = deltaClass(value, output.higherIsBetter)
     return { text: formatSignedDelta(value, output.unit), cls }
@@ -247,21 +247,13 @@ export const PlaygroundView = PlaygroundDef.make({
       )
 
     return h.section.class("ev-panel").children(
-      h.div
-        .class("ev-panel-head ev-trial-head")
-        .children(
-          h.div.children(
-            h.h2.class("ev-title").children(block.title),
-            block.subtitle !== undefined &&
-              h.p.class("ev-sub").children(block.subtitle)
-          ),
-          (block.controls.length > 0 || presets.length > 0) &&
-            h.button
-              .class("ev-action")
-              .attr("type", "button")
-              .on("click", PlaygroundMessage.Reset())
-              .children("Reset")
-        ),
+      analysisHeading(
+        h,
+        block,
+        block.controls.length > 0 || presets.length > 0
+          ? PlaygroundMessage.Reset()
+          : undefined
+      ),
       presets.length > 0 &&
         h.div.class("ev-toolbar").children(
           h.div.class("ev-toolbar-group").children(
