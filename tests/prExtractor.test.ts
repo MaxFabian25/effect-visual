@@ -77,6 +77,20 @@ describe("prExtractor", () => {
     expect(files[4]?.patch.startsWith("@@")).toBe(true)
   })
 
+  test.each([
+    ["a new mode", ["old mode 100644", "new mode 100755"]],
+    [
+      "binary content",
+      [
+        "index 333..444 100644",
+        "Binary files a/my b/c.py and b/my b/c.py differ"
+      ]
+    ]
+  ])("a file with only %s keeps its whole path", (_, lines) => {
+    const diff = ["diff --git a/my b/c.py b/my b/c.py", ...lines].join("\n")
+    expect(parseUnifiedDiffByFile(diff)[0]?.filename).toBe("my b/c.py")
+  })
+
   test("extractFileGraph resolves Python relative imports and ignores deleted imports", () => {
     const graph = extractFileGraph([
       {

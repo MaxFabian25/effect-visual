@@ -48,7 +48,6 @@ const GithubPrFileSchema = openStruct({
 const GithubPrCommentSchema = openStruct({
   path: Schema.String,
   line: Schema.optional(Schema.NullOr(Schema.Finite)),
-  original_line: Schema.optional(Schema.NullOr(Schema.Finite)),
   side: Schema.optional(Schema.NullOr(Schema.String)),
   body: Schema.String,
   user: Schema.optional(Schema.NullOr(GithubUserSchema))
@@ -277,11 +276,11 @@ export const fetchGithubPr = (
     const commentsByPath = new Map<string, Array<DiffComment>>()
     for (const page of commentPages) {
       for (const item of page) {
-        const line = item.line ?? item.original_line ?? 1
         const side: "old" | "new" = item.side === "LEFT" ? "old" : "new"
         const author = item.user?.login
         const comment: DiffComment = {
-          line,
+          // GitHub gives no line for a comment on the whole file, or on lines that a later commit changed.
+          ...(typeof item.line === "number" ? { line: item.line } : {}),
           side,
           ...(author !== undefined ? { author } : {}),
           text: item.body
@@ -347,17 +346,10 @@ export const fetchLocalBranch = (
       "--no-color"
     ]
 
-    const tripleDotRes = yield* spawnCommand(
+    const diffText = yield* runCheckedCommand(
       [...commonArgs, `${base}...HEAD`],
       cwd
     )
-
-    let diffText: string
-    if (tripleDotRes.exitCode === 0) {
-      diffText = tripleDotRes.stdout
-    } else {
-      diffText = yield* runCheckedCommand([...commonArgs, base], cwd)
-    }
 
     const branchRes = yield* spawnCommand(
       ["git", "rev-parse", "--abbrev-ref", "HEAD"],

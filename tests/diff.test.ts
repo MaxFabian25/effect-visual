@@ -61,6 +61,21 @@ describe("diffParser", () => {
     }
   })
 
+  test("a comment without a line in the patch is handed back", () => {
+    const patch = "@@ -10,1 +10,1 @@\n-a\n+b"
+    const inside = { line: 10, side: "new", text: "Inside" } as const
+    const outside = { line: 1, side: "new", text: "Outside" } as const
+    const wholeFile = { side: "new", text: "Whole file" } as const
+    const comments = [inside, outside, wholeFile]
+
+    const parsed = parseDiff(patch, { comments })
+    expect(
+      parsed.rows.filter(isLine).flatMap((row) => row.comments ?? [])
+    ).toEqual([inside])
+    expect(parsed.unplacedComments).toEqual([outside, wholeFile])
+    expect(parseDiff("", { comments }).unplacedComments).toEqual(comments)
+  })
+
   test("preserves deleted SQL comment --- schema v1 with exact line numbers", () => {
     const patch = [
       "diff --git a/schema.sql b/schema.sql",

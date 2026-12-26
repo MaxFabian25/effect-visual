@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir, writeFile } from "node:fs/promises"
 import * as path from "node:path"
 import { Console, Effect, Schema } from "effect"
 import { compileVisualDocument, compileVisualFile } from "../compiler/build.js"
@@ -198,10 +198,11 @@ const parseModeFlag = (raw: string): Effect.Effect<RenderMode, CliUsageError> =>
 const nextArg = (
   args: ReadonlyArray<string>,
   index: number,
-  flag: string
+  flag: string,
+  isOption: (value: string) => boolean = (value) => value.startsWith("-")
 ): Effect.Effect<string, CliUsageError> => {
   const val = args[index + 1]
-  if (val === undefined || val.startsWith("-")) {
+  if (val === undefined || isOption(val)) {
     return Effect.fail(
       new CliUsageError({ message: `Missing value for ${flag}.` })
     )
@@ -235,7 +236,10 @@ const runCompileCmd = (
         mode = yield* parseModeFlag(yield* nextArg(args, i, arg))
         i += 1
       } else if (arg === "--title") {
-        title = yield* nextArg(args, i, arg)
+        // A title such as "-40 °C: does it start?" is fine.
+        title = yield* nextArg(args, i, arg, (value) =>
+          /^(?:--|-[io]$)/u.test(value)
+        )
         i += 1
       } else if (arg === "--check") {
         runCheck = true
@@ -289,6 +293,13 @@ const makeFolder = (folder: string): Effect.Effect<void, CompileError> =>
         message: `Failed to make ${folder}: ${error instanceof Error ? error.message : String(error)}`
       })
   }).pipe(Effect.uninterruptible)
+
+const hasPictures = (folder: string, page: string): Effect.Effect<boolean> =>
+  Effect.promise(() => readdir(folder)).pipe(
+    Effect.map((files) =>
+      files.some((file) => file.startsWith(`${path.parse(page).name}-`))
+    )
+  )
 
 const writeSpec = (
   specPath: string,
@@ -478,7 +489,7 @@ const runCheckCmd = (
         browser,
         ...(shots !== undefined ? { shots } : {})
       })
-      if (shots !== undefined) {
+      if (shots !== undefined && (yield* hasPictures(shots, file))) {
         yield* Console.log(`Pictures: ${path.resolve(shots)}`)
       }
       if (issues.length === 0) {

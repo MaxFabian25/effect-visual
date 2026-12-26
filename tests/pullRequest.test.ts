@@ -2,7 +2,10 @@ import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
-import { explanationStarter } from "../src/core/pullRequest.js"
+import {
+  explanationStarter,
+  workbenchDocument
+} from "../src/core/pullRequest.js"
 import type { PullRequestFacts } from "../src/core/pullRequest.js"
 import {
   BranchSourceSchema,
@@ -65,6 +68,20 @@ test.each([
   expect(source).toMatchObject({ state, date })
 })
 
+test.each([
+  [
+    "a template's comment with a blank line in it",
+    "<!--\nThanks!\n\nFill this in.\n-->\n\nFixes the retry loop."
+  ],
+  ["a comment right above the text", "<!-- why -->\nFixes the retry loop."],
+  ["a heading", "## Why\n\nFixes the retry loop.\n\nCloses #4."]
+])("the summary skips %s", (_, body) => {
+  const [block] = workbenchDocument({ ...facts, body }).blocks
+  expect(block).toMatchObject({
+    summary: [expect.any(String), "Fixes the retry loop."]
+  })
+})
+
 /* ---------- GITHUB ---------- */
 
 const PATCH = "@@ -1 +1,2 @@\n-old\n+new\n+more"
@@ -123,6 +140,14 @@ const ANSWERS = {
         line: 2,
         side: "RIGHT",
         body: "Why?",
+        user: { login: "kim" }
+      },
+      {
+        path: "src/a.ts",
+        line: null,
+        original_line: 1,
+        side: "RIGHT",
+        body: "Outdated",
         user: { login: "kim" }
       }
     ]
@@ -227,7 +252,8 @@ test("--workbench writes the interactive page's input, with its comments", () =>
                 additions: 2,
                 deletions: 1,
                 comments: [
-                  { line: 2, side: "new", author: "kim", text: "Why?" }
+                  { line: 2, side: "new", author: "kim", text: "Why?" },
+                  { side: "new", author: "kim", text: "Outdated" }
                 ]
               },
               {
@@ -340,6 +366,16 @@ test("a local branch gives a starter, which can't be compiled before it is writt
       "Write one to three limits."
     ])
       expect(stderr).toContain(message)
+  }))
+
+test("a base without a common commit is refused, and not compared with uncommitted edits", () =>
+  withRepository(async (dir) => {
+    run(["git", "checkout", "-q", "--orphan", "alone"], dir)
+    const args = ["-c", "user.name=Sam", "-c", "user.email=sam@example.com"]
+    run(["git", ...args, "commit", "-q", "-m", "Alone"], dir)
+    const { exitCode, stderr } = pr(dir, LOCAL)
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain("no merge base")
   }))
 
 test("--workbench compiles a local branch, and its options need it", () =>

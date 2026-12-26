@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
+import { mkdtemp } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
 import { runCli } from "../src/cli/index.js"
@@ -166,6 +168,32 @@ describe("CLI basic commands", () => {
   test("schema and --help succeed with exit code 0", async () => {
     expect(await Effect.runPromise(runCli(["schema"]))).toBe(0)
     expect(await Effect.runPromise(runCli(["--help"]))).toBe(0)
+  })
+
+  test("a title may start with a minus, and a forgotten one is still named", async () => {
+    const failure = async (...title: ReadonlyArray<string>) => {
+      const input = ["-i", "missing.json", "-o", "page.html"]
+      const error = await Effect.runPromise(
+        Effect.flip(runCli(["compile", "--title", ...title, ...input]))
+      )
+      return error.message
+    }
+    expect(await failure("-40 °C: does it start?")).toContain(
+      "Failed to read missing.json"
+    )
+    expect(await failure()).toBe("Missing value for --title.")
+    expect(await failure("--check")).toBe("Missing value for --title.")
+  })
+
+  test("--shots announces no pictures for a page that isn't there", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ev-shots-"))
+    const cli = path.resolve(import.meta.dirname, "../src/cli/index.ts")
+    const { exitCode, stdout } = Bun.spawnSync(
+      [process.execPath, cli, "check", "missing.html", "--shots", "pictures"],
+      { cwd: dir }
+    )
+    expect(exitCode).toBe(1)
+    expect(stdout.toString()).toBe("")
   })
 
   test("schema prints one part, and names the parts for an unknown one", async () => {
