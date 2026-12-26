@@ -90,6 +90,29 @@ test("the summary keeps a comment that is shown as code", () => {
   })
 })
 
+test.each(["```", "~~~"])(
+  "the summary keeps a code block between %s whole",
+  (fence) => {
+    const code = `${fence}md\n## Title\n\n<!-- skip -->\n${fence}`
+    const body = `## Why\n\n${code}\n\nCloses #4.`
+    const [block] = workbenchDocument({ ...facts, body }).blocks
+    expect(block).toMatchObject({
+      summary: [
+        expect.any(String),
+        `${fence}md ## Title <!-- skip --> ${fence}`
+      ]
+    })
+  }
+)
+
+test("a stray backtick keeps no heading in the summary", () => {
+  const body = "## The ` key\n\n## Why\n\nTypes a ` in a field."
+  const [block] = workbenchDocument({ ...facts, body }).blocks
+  expect(block).toMatchObject({
+    summary: [expect.any(String), "Types a ` in a field."]
+  })
+})
+
 /* ---------- GITHUB ---------- */
 
 const PATCH = "@@ -1 +1,2 @@\n-old\n+new\n+more"

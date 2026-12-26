@@ -125,11 +125,12 @@ const buildSummaryBullets = (
 const firstBodyParagraph = (body?: string | null): string | undefined => {
   if (body === undefined || body === null) return undefined
   const first = body
-    // GitHub hides comments outside code, and an unclosed one hides the rest.
-    .replace(/(`+)[\s\S]*?\1|<!--[\s\S]*?(?:-->|$)/g, (part) =>
-      part.startsWith("<") ? "" : part
+    // Code blocks and code spans stay. Headings go, and so do the comments that
+    // GitHub hides: an unclosed one hides the rest.
+    .replace(
+      /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1|(?![\s\S]))|(`+)(?:(?!\n\s*\n)[\s\S])*?\2|<!--[\s\S]*?(?:-->|(?![\s\S]))|^#{1,6}(?:[ \t].*)?$/gm,
+      (part) => (/^ *[`~]/.test(part) ? part.replace(/\n\s*\n/g, "\n") : "")
     )
-    .replace(/^#{1,6}(?:[ \t].*)?$/gm, "")
     .split(/\r?\n\s*\r?\n/)
     .map((p) => p.replace(/\s+/g, " ").trim())
     .find((p) => p.length > 0)
