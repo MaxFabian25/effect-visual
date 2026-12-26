@@ -87,8 +87,9 @@ const decisionText = (block: PlaygroundBlock, inputs: Inputs) => {
   const result = decide(block, goal, inputs)
   if (!result) return ["Check the preset calculations before choosing a plan."]
   const { best, alternative, cheapest, reversal } = result
-  const cost = (n: number) => formatMeasurement(n, goal.costUnit)
-  const outcome = (n: number) => formatMeasurement(n, goal.resultUnit)
+  const cost = (n: number) => formatMeasurement(withoutNoise(n), goal.costUnit)
+  const outcome = (n: number) =>
+    formatMeasurement(withoutNoise(n), goal.resultUnit)
   const describe = (c: { label: string; cost: number; result: number }) =>
     `${c.label} (${outcome(c.result)} for ${cost(c.cost)})`
   const lines = [
@@ -114,7 +115,7 @@ const decisionText = (block: PlaygroundBlock, inputs: Inputs) => {
     )
   else if (cheapest.cost > goal.budget)
     lines.push(
-      `The smallest increase is ${cost(difference(cheapest.cost, goal.budget))} for ${describe(cheapest)}.`
+      `The smallest increase is ${cost(difference(withoutNoise(cheapest.cost), goal.budget))} for ${describe(cheapest)}.`
     )
   if (reversal)
     lines.push(

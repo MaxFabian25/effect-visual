@@ -4,10 +4,24 @@ import { evalExpr, withoutNoise } from "./expr.js"
 
 export type Inputs = Readonly<Record<string, string | number | boolean>>
 
+const atBoundary = (value: number, boundary: number) =>
+  Number.isFinite(boundary) &&
+  (!Number.isInteger(value) || !Number.isInteger(boundary)) &&
+  Math.abs(value - boundary) <= Number.EPSILON * Math.abs(boundary)
+    ? boundary
+    : value
+
 export const calculate = (block: PlaygroundBlock, values: Inputs) => {
   const scope = { ...values }
+  const goal = block.decision
   const outputs = block.outputs.map((out) => {
-    const val = evalExpr(out.expr, scope)
+    const raw = evalExpr(out.expr, scope)
+    const val =
+      goal?.cost === out.id
+        ? atBoundary(raw, goal.budget)
+        : goal?.result === out.id
+          ? atBoundary(raw, goal.target)
+          : raw
     scope[out.id] = val
     return { out, val: withoutNoise(val) }
   })
@@ -33,8 +47,8 @@ const rank = (
     const { scope } = calculate(block, { ...inputs, ...values })
     return {
       label,
-      cost: withoutNoise(evalExpr(goal.cost, scope)),
-      result: withoutNoise(evalExpr(goal.result, scope))
+      cost: atBoundary(evalExpr(goal.cost, scope), goal.budget),
+      result: atBoundary(evalExpr(goal.result, scope), goal.target)
     }
   })
   if (
