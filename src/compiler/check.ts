@@ -92,7 +92,7 @@ const CSS_EXTERNAL_URL_RE =
   /(?:url\(\s*["']?(?:https?:\/\/|\/\/)|@import\s+(?:url\(\s*)?["'](?:https?:\/\/|\/\/))/i
 const GEIST_FONT_RE = /['"]Geist['"]/
 const VH_UNIT_RE = /\b\d+(?:\.\d+)?(?:d|l|s)?vh\b/i
-const HEIGHT_100_RE = /\b(?:min-|max-)?height\s*:\s*100%/i
+const HEIGHT_100_RE = /(?<![\w-])(?:min-|max-)?height\s*:\s*100%/i
 
 const RESOURCE_TAG_ATTRS: ReadonlyArray<
   readonly [selector: string, attrs: ReadonlyArray<string>]
@@ -148,7 +148,11 @@ const parseTopLevelCssRules = (css: string): ReadonlyArray<CssRuleBlock> => {
   while (i < len) {
     const braceIdx = cleaned.indexOf("{", i)
     if (braceIdx === -1) break
-    const selector = cleaned.slice(i, braceIdx).trim()
+    // A statement such as `@charset "utf-8";` has no braces, so it stands in front of the next selector.
+    const selector = cleaned
+      .slice(i, braceIdx)
+      .replace(/^(?:\s*@[^;]*;)+/u, "")
+      .trim()
     let depth = 1
     let j = braceIdx + 1
     while (j < len && depth > 0) {
@@ -158,7 +162,7 @@ const parseTopLevelCssRules = (css: string): ReadonlyArray<CssRuleBlock> => {
       j++
     }
     const body = cleaned.slice(braceIdx + 1, j - 1).trim()
-    if (selector.startsWith("@media") || selector.startsWith("@supports")) {
+    if (/^@(?:media|supports|layer|container)\b/u.test(selector)) {
       rules.push(...parseTopLevelCssRules(body))
     } else if (!selector.startsWith("@")) {
       rules.push({ selector, body })
@@ -1141,15 +1145,18 @@ export const checkBrowserHtml = (
       "--json",
       "errors"
     ])
-    if (errorsRes.exitCode === 0) {
-      const errParsed = decodeJson(ErrorsResponseSchema, errorsRes.stdout)
-      const pageErrors = Option.isSome(errParsed)
+    const errParsed = decodeJson(ErrorsResponseSchema, errorsRes.stdout)
+    const pageErrors =
+      errorsRes.exitCode === 0 && Option.isSome(errParsed)
         ? errParsed.value.data?.errors
         : undefined
-      if (pageErrors !== undefined && pageErrors.length > 0) {
-        for (const err of pageErrors) {
-          issues.push(`Browser uncaught error: ${JSON.stringify(err)}`)
-        }
+    if (pageErrors === undefined) {
+      issues.push(
+        `Browser check: could not read the page's uncaught errors: ${errorsRes.stderr || errorsRes.stdout}`
+      )
+    } else {
+      for (const err of pageErrors) {
+        issues.push(`Browser uncaught error: ${JSON.stringify(err)}`)
       }
     }
 
@@ -1159,18 +1166,21 @@ export const checkBrowserHtml = (
       "--json",
       "console"
     ])
-    if (consoleRes.exitCode === 0) {
-      const conParsed = decodeJson(ConsoleResponseSchema, consoleRes.stdout)
-      const messages = Option.isSome(conParsed)
+    const conParsed = decodeJson(ConsoleResponseSchema, consoleRes.stdout)
+    const messages =
+      consoleRes.exitCode === 0 && Option.isSome(conParsed)
         ? conParsed.value.data?.messages
         : undefined
-      if (messages !== undefined) {
-        for (const entry of messages) {
-          if (entry.type === "error") {
-            issues.push(
-              `Browser console error: ${entry.text ?? JSON.stringify(entry)}`
-            )
-          }
+    if (messages === undefined) {
+      issues.push(
+        `Browser check: could not read the page's console: ${consoleRes.stderr || consoleRes.stdout}`
+      )
+    } else {
+      for (const entry of messages) {
+        if (entry.type === "error") {
+          issues.push(
+            `Browser console error: ${entry.text ?? JSON.stringify(entry)}`
+          )
         }
       }
     }

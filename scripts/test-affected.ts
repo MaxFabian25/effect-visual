@@ -28,6 +28,7 @@ function relatedFiles(base: string) {
       inputs.add("tests/decisions.test.ts")
       inputs.add("tests/explanation.test.ts")
       inputs.add("tests/explanationBrowser.test.ts")
+      inputs.add("tests/scenesUi.test.ts")
     } else if (/^tests\/[\w-]+\.test\.ts$/.test(file)) {
       inputs.add(file)
     } else {
