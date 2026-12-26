@@ -82,6 +82,14 @@ test.each([
   })
 })
 
+test("the summary keeps a comment that is shown as code", () => {
+  const body = "Accepts `<!-- skip -->` in a page. <!-- why -->\n\nCloses #4."
+  const [block] = workbenchDocument({ ...facts, body }).blocks
+  expect(block).toMatchObject({
+    summary: [expect.any(String), "Accepts `<!-- skip -->` in a page."]
+  })
+})
+
 /* ---------- GITHUB ---------- */
 
 const PATCH = "@@ -1 +1,2 @@\n-old\n+new\n+more"
@@ -154,7 +162,7 @@ const ANSWERS = {
   ]
 }
 
-/** Puts a `gh` first on the path that gives the answers above and notes what it was asked. */
+/** Puts a `gh` first on the path that gives the answers above and notes what it was asked. The folder `shop` belongs to `example/shop`. */
 const withGithub = (use: (dir: string, bin: string) => Promise<void>) =>
   inFolder(async (dir) => {
     const bin = join(dir, "bin")
@@ -165,7 +173,10 @@ const withGithub = (use: (dir: string, bin: string) => Promise<void>) =>
 import { appendFileSync } from "node:fs"
 const asked = process.argv.at(-1)
 appendFileSync(${JSON.stringify(join(dir, "asked.log"))}, asked + "\\n")
-console.log(JSON.stringify(${JSON.stringify(ANSWERS)}[asked]))
+if (asked === ".nameWithOwner") {
+  if (process.cwd().endsWith("shop")) console.log("example/shop")
+  else process.exit(1)
+} else console.log(JSON.stringify(${JSON.stringify(ANSWERS)}[asked]))
 `,
       { mode: 0o755 }
     )
@@ -207,6 +218,16 @@ test("pr writes a starter from GitHub's facts, without asking for comments", () 
     expect(await readFile(join(dir, "asked.log"), "utf8")).not.toContain(
       "comments"
     )
+  }))
+
+test("--cwd names the repository of a pull request by its folder", () =>
+  withGithub(async (dir, bin) => {
+    await mkdir(join(dir, "shop"))
+    const args = ["--pr", "12", "--cwd", "shop", "--out-spec", "spec.json"]
+    expect(pr(dir, args, bin).exitCode).toBe(0)
+    expect(await readJson(join(dir, "spec.json"))).toMatchObject({
+      explanation: { source: { repo: "example/shop" } }
+    })
   }))
 
 test("--workbench writes the interactive page's input, with its comments", () =>

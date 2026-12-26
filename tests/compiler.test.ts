@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdtemp } from "node:fs/promises"
+import { mkdtemp, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
@@ -158,6 +158,14 @@ describe("parsePrRef", () => {
     })
   })
 
+  test("refuses a URL and a repository that contradict each other", () => {
+    const url = "https://github.com/example/shop/pull/42"
+    expect(Effect.runSync(parsePrRef(url, "Example/Shop")).number).toBe(42)
+    expect(Effect.runSync(Effect.flip(parsePrRef(url, "a/b"))).message).toBe(
+      "The URL names example/shop, but --repo names a/b."
+    )
+  })
+
   test("rejects malformed PR refs", () => {
     const exit = Effect.runSyncExit(parsePrRef("not-a-pr"))
     expect(exit._tag).toBe("Failure")
@@ -188,6 +196,9 @@ describe("CLI basic commands", () => {
   test("--shots announces no pictures for a page that isn't there", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ev-shots-"))
     const cli = path.resolve(import.meta.dirname, "../src/cli/index.ts")
+    const old = path.join(dir, "pictures/missing-390-light.png")
+    await Bun.write(old, "a picture of an earlier check")
+    await utimes(old, 0, 0)
     const { exitCode, stdout } = Bun.spawnSync(
       [process.execPath, cli, "check", "missing.html", "--shots", "pictures"],
       { cwd: dir }

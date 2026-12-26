@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { mkdir, readdir, writeFile } from "node:fs/promises"
 import * as path from "node:path"
-import { Console, Effect, Schema } from "effect"
+import { Clock, Console, Effect, Schema } from "effect"
 import { compileVisualDocument, compileVisualFile } from "../compiler/build.js"
 import type { CompileOptions } from "../compiler/build.js"
 import { checkHtmlFile, checkStaticHtml } from "../compiler/check.js"
@@ -27,7 +27,7 @@ const HELP_TEXT = `effect-visual — Effect 4 compiler for visual explanations a
 
 Usage:
   effect-visual compile --input <spec.json> --output <out.html> [--style nova|vega|maia] [--mode t3|standalone] [--title "..."] [--check]
-  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main] [--cwd .]) --out-spec <spec.json>
+  effect-visual pr (--pr <num|url> [--repo owner/repo] | --local [--base origin/main]) [--cwd .] --out-spec <spec.json>
   effect-visual pr ... --out-spec <spec.json> --workbench [--compile <out.html>] [--style nova|vega|maia] [--mode t3|standalone]
   effect-visual check <file.html...> [--browser]
   effect-visual check <file.html> --shots <folder>
@@ -294,10 +294,19 @@ const makeFolder = (folder: string): Effect.Effect<void, CompileError> =>
       })
   }).pipe(Effect.uninterruptible)
 
-const hasPictures = (folder: string, page: string): Effect.Effect<boolean> =>
+/** An earlier check may have left pictures of a page with the same name. */
+const hasPictures = (
+  folder: string,
+  page: string,
+  since: number
+): Effect.Effect<boolean> =>
   Effect.promise(() => readdir(folder)).pipe(
     Effect.map((files) =>
-      files.some((file) => file.startsWith(`${path.parse(page).name}-`))
+      files.some(
+        (file) =>
+          file.startsWith(`${path.parse(page).name}-`) &&
+          Bun.file(path.join(folder, file)).lastModified >= since
+      )
     )
   )
 
@@ -396,7 +405,7 @@ const runPrCmd = (
 
     const facts = local
       ? yield* fetchLocalBranch(base, cwd)
-      : yield* fetchGithubPr(prRef ?? "", { repo, comments: workbench })
+      : yield* fetchGithubPr(prRef ?? "", { repo, cwd, comments: workbench })
 
     if (!workbench) {
       const starter = explanationStarter(facts)
@@ -485,11 +494,12 @@ const runCheckCmd = (
 
     const allIssues: Array<string> = []
     for (const file of files) {
+      const started = yield* Clock.currentTimeMillis
       const issues = yield* checkHtmlFile(file, {
         browser,
         ...(shots !== undefined ? { shots } : {})
       })
-      if (shots !== undefined && (yield* hasPictures(shots, file))) {
+      if (shots !== undefined && (yield* hasPictures(shots, file, started))) {
         yield* Console.log(`Pictures: ${path.resolve(shots)}`)
       }
       if (issues.length === 0) {
