@@ -1,54 +1,70 @@
+// Prints the names in `.effect-tests.json` that the changes since $BASE_SHA can
+// affect. After a push to main, the planted faults wait for the daily run,
+// unless everything has to run.
 import { execFileSync } from "node:child_process"
-import { Config, Console, Effect, Option } from "effect"
+import { Config, Console, Effect } from "effect"
 
-const git = (...args: string[]) =>
-  execFileSync("git", args, { encoding: "utf8" })
+const FAULTS = "verify:faults"
+const ALL = [...new Bun.Glob("tests/**/*.test.ts").scanSync(".")].sort()
 
-function relatedFiles(base: string) {
-  if (!/^[\da-f]{40}$/i.test(base)) return undefined
-  if (git("ls-files", "--others", "--exclude-standard", "-z")) return undefined
+type Rows = ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]>
 
-  const diff = git(
-    "diff",
-    "--name-status",
-    "--no-renames",
-    "--no-ext-diff",
-    "-z",
-    base,
-    "--"
+/** The first row that fits a file names its tests. A file without a row runs everything. */
+const DOCUMENTS: Rows = [
+  // One test opens the README as a page. No test reads the others.
+  [/^README\.md$/u, ["tests/runFolder.test.ts"]],
+  [/^(?:AGENTS|PRODUCT)\.md$|^\.vscode\/|^\.github\/dependabot\.yml$/u, []]
+]
+const CODE: Rows = [
+  [
+    /^examples\/[\w-]+\.json$/u,
+    [
+      "tests/examples.test.ts",
+      "tests/decisions.test.ts",
+      "tests/explanation.test.ts",
+      "tests/explanationBrowser.test.ts",
+      "tests/scenesUi.test.ts"
+    ]
+  ],
+  [/^src\//u, [...ALL, FAULTS]],
+  [/^scripts\/verify-faults\.ts$/u, [FAULTS]],
+  // Someone runs it by hand.
+  [/^scripts\/random-figures\.ts$/u, []]
+]
+// The planted faults check only src/.
+const ownTest = (file: string) => (ALL.includes(file) ? [file] : undefined)
+
+const testsOf = (status: string, file: string) => {
+  const documents = DOCUMENTS.find(([files]) => files.test(file))
+  if (documents !== undefined) return documents[1]
+  // Git still names a deleted file, and a new one can change what a test finds.
+  if (status !== "M") return undefined
+  return CODE.find(([files]) => files.test(file))?.[1] ?? ownTest(file)
+}
+
+const main = Effect.gen(function* () {
+  const base = yield* Config.String("BASE_SHA")
+  const event = yield* Config.String("GITHUB_EVENT_NAME").pipe(
+    Config.withDefault("pull_request")
+  )
+  const names = new Set<string>([])
+  const diff = execFileSync(
+    "git",
+    ["diff", "--name-status", "--no-renames", "--no-ext-diff", "-z", base],
+    { encoding: "utf8" }
   ).split("\0")
-
-  const inputs = new Set<string>()
   for (let i = 0; i < diff.length - 1; i += 2) {
-    const file = diff[i + 1]
-    if (diff[i] !== "M" || !file) return undefined
-    if (["README.md", "AGENTS.md", "PRODUCT.md"].includes(file)) continue
-    if (/^examples\/[\w-]+\.json$/.test(file)) {
-      inputs.add("tests/examples.test.ts")
-      inputs.add("tests/decisions.test.ts")
-      inputs.add("tests/explanation.test.ts")
-      inputs.add("tests/explanationBrowser.test.ts")
-      inputs.add("tests/scenesUi.test.ts")
-    } else if (/^tests\/[\w-]+\.test\.ts$/.test(file)) {
-      inputs.add(file)
-    } else {
-      return undefined
+    const [status = "", file = ""] = diff.slice(i, i + 2)
+    const tests = testsOf(status, file)
+    if (tests === undefined) {
+      return yield* Console.log(
+        JSON.stringify({ everything: `${file} changed (${status})` })
+      )
     }
+    for (const test of tests) names.add(test)
   }
-  return [...inputs]
-}
+  if (event === "push") names.delete(FAULTS)
+  yield* Console.log(JSON.stringify([...names]))
+})
 
-const base = await Effect.runPromise(
-  Config.String("BASE_SHA").pipe(Config.withDefault(""))
-)
-const files = Option.getOrUndefined(Option.liftThrowable(relatedFiles)(base))
-
-if (files?.length === 0) {
-  await Effect.runPromise(Console.log("No affected tests."))
-} else {
-  const command = files ? ["bun", "test", ...files] : ["bun", "run", "test"]
-  const result = Bun.spawnSync(command, {
-    stdio: ["inherit", "inherit", "inherit"]
-  })
-  process.exitCode = result.success ? 0 : 1
-}
+await Effect.runPromise(main)

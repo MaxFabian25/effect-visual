@@ -28,7 +28,7 @@
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "test": "bun test",
-    "test:affected": "bun --no-env-file scripts/test-affected.ts",
+    "test:affected": "effect-config tests",
     "test:random": "bun scripts/random-figures.ts",
     "doctor": "effect-doctor --strict .",
     "verify:faults": "bun scripts/verify-faults.ts",
