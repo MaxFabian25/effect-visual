@@ -1,15 +1,14 @@
 import { BigDecimal } from "effect"
 import type { FlowBlock } from "../schema/scenes.js"
 
-const sum = (links: ReadonlyArray<{ readonly value: number }>) =>
+/** The exact decimal sum, without the noise of floating-point addition. */
+export const sum = (values: ReadonlyArray<number>) =>
   BigDecimal.toNumberUnsafe(
-    BigDecimal.sumAll(
-      links.map(({ value }) => BigDecimal.fromNumberUnsafe(value))
-    )
+    BigDecimal.sumAll(values.map(BigDecimal.fromNumberUnsafe))
   )
 
 export const layoutFlow = (links: FlowBlock["links"]) => {
-  const total = sum(links)
+  const total = sum(links.map(({ value }) => value))
   const bandSpace = 10
   const bands = links.map((link) => ({
     ...link,
@@ -31,7 +30,7 @@ export const layoutFlow = (links: FlowBlock["links"]) => {
     return Array.from(groups, ([label, members]) => ({
       label,
       members,
-      total: sum(members)
+      total: sum(members.map(({ value }) => value))
     }))
   }
   const sources = group("from")

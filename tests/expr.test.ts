@@ -47,6 +47,16 @@ describe("evalExpr", () => {
     expect(evalExpr("!5", {})).toBe(0)
   })
 
+  test("a decimal result has no floating-point noise, and an exact number stays exact", () => {
+    expect(evalExpr("3 * 1.1")).toBe(3.3)
+    expect(evalExpr("0.07 * 100")).toBe(7)
+    expect(evalExpr("0.1 + 0.2 - 0.3")).toBe(0)
+    expect(evalExpr("1.001 - 1")).toBe(0.001)
+    expect(evalExpr("1 / 3")).toBeCloseTo(1 / 3, 14)
+    expect(evalExpr("2 ^ 53 - 1")).toBe(9007199254740991)
+    expect(evalExpr("9007199254740991 - 9007199254740990")).toBe(1)
+  })
+
   test("evaluates variables, booleans, comparisons, logical ops, and ternary", () => {
     const vars = {
       x: 10,

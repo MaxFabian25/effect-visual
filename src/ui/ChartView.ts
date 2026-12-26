@@ -4,6 +4,7 @@ import * as Mount from "effect/ui/Mount"
 import * as Html from "effect/ui/html/Html"
 import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
+import { sum } from "../core/flow.js"
 import { trendAxis, trendSegments, trendTicks } from "../core/trend.js"
 import { ChartBlockSchema } from "../schema/blocks.js"
 import type { ChartBlock } from "../schema/blocks.js"
@@ -104,9 +105,9 @@ const niceBounds = (
 const buildTicks = (min: number, max: number, unit?: string) => {
   const step = (max - min) / 4
   const formatter =
-    step > 0 && step < 0.01
+    step > 0 && step < 0.1
       ? new Intl.NumberFormat("en-US", {
-          maximumFractionDigits: Math.min(100, Math.ceil(-Math.log10(step)))
+          maximumFractionDigits: Math.min(100, Math.ceil(-Math.log10(step)) + 1)
         })
       : undefined
   return Array.from({ length: 5 }, (_, i) => {
@@ -549,7 +550,7 @@ const renderChartSvg = (
               "stroke-width": isActive ? "1.5" : "0.75"
             })
           })
-          const total = posAcc + negAcc
+          const values = series.map((s) => s.values[cIdx])
           return h.g
             .attrs({ "data-category": cat, style: "cursor: pointer" })
             .on("pointerenter", ChartMessage.Preview({ index: cIdx }))
@@ -567,9 +568,9 @@ const renderChartSvg = (
                     fill: "var(--ev-fg)"
                   })
                   .children(
-                    series.some((s) => typeof s.values[cIdx] !== "number")
-                      ? "—"
-                      : formatNumber(total, block.unit)
+                    values.every((v) => typeof v === "number")
+                      ? formatMeasurement(sum(values), block.unit)
+                      : "—"
                   ),
               h.svgText
                 .attrs({

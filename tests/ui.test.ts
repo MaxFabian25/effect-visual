@@ -732,6 +732,38 @@ describe("Interactive MVU components", () => {
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
+  test("the drawing holds the number of every repeated transition to the same state", async () => {
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(FsmView, {
+        block: FsmBlockSchema.make({
+          title: "Retry",
+          ariaLabel: "Retry state machine",
+          initial: "a",
+          states: ["a", "b", "c", "d"].map((id) => ({ id, label: id })),
+          transitions: ["ONE", "TWO", "THREE"].map((event) => ({
+            from: "b",
+            to: "b",
+            event
+          }))
+        })
+      })
+    )
+    const win = new Window()
+    const doc = new win.DOMParser().parseFromString(html, "text/html")
+    const [, top = 0, , height = 0] = (
+      doc.querySelector("svg")?.getAttribute("viewBox") ?? ""
+    )
+      .split(" ")
+      .map(Number)
+    const numbers = [...doc.querySelectorAll('svg circle[r="14"]')].map((el) =>
+      Number(el.getAttribute("cy"))
+    )
+    win.close()
+    expect(numbers).toHaveLength(3)
+    expect(Math.min(...numbers) - 14).toBeGreaterThan(top)
+    expect(top + height).toBe(340)
+  })
+
   test("PrWorkbenchView filters files, switches diff mode, and tracks reviewed count", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PrWorkbenchView, {

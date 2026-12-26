@@ -5,7 +5,7 @@ import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 import { evalExpr } from "../core/expr.js"
-import { atBoundary, calculate, decide } from "../core/decision.js"
+import { calculate, decide } from "../core/decision.js"
 import type { Inputs } from "../core/decision.js"
 import { ChartBlockSchema, PlaygroundBlockSchema } from "../schema/blocks.js"
 import type {
@@ -234,13 +234,9 @@ export const PlaygroundView = PlaygroundDef.make({
           categories: chart.categories,
           series: chart.series.map(({ name, values }) => ({
             name,
-            values: values.map((value) => {
-              if (typeof value !== "string") return value
-              const reading = evalExpr(value, evalScope)
-              return referenceLine
-                ? atBoundary(reading, referenceLine.value)
-                : reading
-            })
+            values: values.map((value) =>
+              typeof value === "string" ? evalExpr(value, evalScope) : value
+            )
           })),
           unit: chart.unit,
           referenceLine

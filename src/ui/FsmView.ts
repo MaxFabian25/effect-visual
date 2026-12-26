@@ -382,6 +382,8 @@ export const FsmView = FsmDef.make({
         })
       )
     })
+    // Repeated arrows to the same state stack upwards, past the first row.
+    const top = Math.min(0, ...edgeLabels.map(({ y }) => y - 15))
 
     return h.section.class("ev-panel ev-system ev-fsm").children(
       h.div
@@ -400,8 +402,8 @@ export const FsmView = FsmDef.make({
           h.svg
             .attrs({
               width: String(width),
-              height: String(height),
-              viewBox: `0 0 ${String(width)} ${String(height)}`,
+              height: String(height - top),
+              viewBox: `0 ${String(top)} ${String(width)} ${String(height - top)}`,
               role: "img",
               "aria-label": block.ariaLabel
             })

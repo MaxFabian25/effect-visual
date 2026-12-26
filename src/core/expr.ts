@@ -7,6 +7,18 @@ type Token =
 type MathFn = (args: ReadonlyArray<number>) => number
 
 const finite = (value: number) => (Number.isFinite(value) ? value : Number.NaN)
+/**
+ * Arithmetic with fractions leaves noise after the 15th digit, as in 3 * 1.1.
+ * In a sum, that digit is counted in the largest part, as in 1.001 - 1.
+ */
+const withoutNoise = (value: number, largest = Math.abs(value)) => {
+  const decimals = 14 - Math.floor(Math.log10(largest))
+  return Number.isInteger(value) || decimals > 100
+    ? value
+    : Number(value.toFixed(Math.max(0, decimals)))
+}
+const add = (left: number, right: number) =>
+  withoutNoise(left + right, Math.max(Math.abs(left), Math.abs(right)))
 const truthValue = (value: number) =>
   Number.isNaN(value) ? Number.NaN : Number(value !== 0)
 
@@ -326,9 +338,9 @@ class ExprParser {
     let left = this.parseMultiplicative()
     while (true) {
       if (this.matchOp("+")) {
-        left += this.parseMultiplicative()
+        left = add(left, this.parseMultiplicative())
       } else if (this.matchOp("-")) {
-        left -= this.parseMultiplicative()
+        left = add(left, -this.parseMultiplicative())
       } else {
         break
       }
@@ -433,5 +445,5 @@ export const evalExpr = (
   const tokens = tokenize(expr)
   if (tokens === null) return Number.NaN
   const parser = new ExprParser(tokens, vars)
-  return parser.parse()
+  return withoutNoise(parser.parse())
 }
