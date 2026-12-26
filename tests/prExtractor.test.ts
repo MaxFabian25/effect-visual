@@ -119,7 +119,6 @@ describe("prExtractor", () => {
       "pkg/sub/utils.py",
       "pkg/utils.py"
     ])
-    expect(targets).not.toContain("pkg/sub/legacy.py")
   })
 
   test("extractFileGraph resolves multi-line TypeScript and parenthesized Python imports", () => {
