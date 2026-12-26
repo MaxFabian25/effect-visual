@@ -47,13 +47,13 @@ export const decodeVisualDocumentSync = (input: unknown): VisualDocument =>
 export const decodeVisualDocumentJsonSync = (raw: string): VisualDocument =>
   decodeJsonSync(raw)
 
+const decodeEffect = Schema.decodeUnknownEffect(VisualDocumentSchema, {
+  onExcessProperty: "error"
+})
+
 export const decodeVisualDocument = (
   input: unknown
 ): Effect.Effect<VisualDocument, SpecDecodeError> =>
-  Effect.try({
-    try: () => decodeSync(input),
-    catch: (error) =>
-      new SpecDecodeError({
-        message: error instanceof Error ? error.message : String(error)
-      })
-  })
+  decodeEffect(input).pipe(
+    Effect.mapError(({ message }) => new SpecDecodeError({ message }))
+  )

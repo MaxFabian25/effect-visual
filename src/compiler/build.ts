@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import * as path from "node:path"
 import { Cause, Effect, Predicate, Schema } from "effect"
 import { HtmlServer } from "effect/ui/html"
@@ -22,6 +22,7 @@ import {
 } from "../theme/styles.js"
 import { ExplanationPage } from "../ui/ExplanationView.js"
 import { embedFont, embedImages } from "./embed.js"
+import { writeText } from "./shared.js"
 
 const T3_BYTE_WARN_THRESHOLD = 512_000
 
@@ -298,14 +299,14 @@ export const compileVisualDocument = (
 
     const html = [
       "<!doctype html>",
-      `<html lang="en" data-style="${escapeHtml(style)}">`,
+      `<html lang="en" data-style="${style}">`,
       "<head>",
       '<meta charset="utf-8">',
       '<meta name="viewport" content="width=device-width,initial-scale=1">',
       `<title>${escapeHtml(title)}</title>`,
       `<style>${css}</style>`,
       "</head>",
-      `<body data-mode="${escapeHtml(mode)}"${source ? " data-model" : ""}>`,
+      `<body data-mode="${mode}"${source ? " data-model" : ""}>`,
       '<div id="ev-app"></div>',
       source
         ? `<script id="ev-model-json" type="application/json">${safeJsonForScript(source)}</script>`
@@ -366,16 +367,7 @@ export const compileVisualFile = (
       ...options
     })
 
-    yield* Effect.tryPromise({
-      try: async (signal) => {
-        await mkdir(path.dirname(path.resolve(outputPath)), { recursive: true })
-        await writeFile(outputPath, result.html, { encoding: "utf8", signal })
-      },
-      catch: (error) =>
-        new CompileError({
-          message: `Failed to write ${outputPath}: ${error instanceof Error ? error.message : String(error)}`
-        })
-    })
+    yield* writeText(outputPath, result.html)
 
     return result
   })

@@ -60,9 +60,6 @@ const FUNCS: Record<string, MathFn> = {
     const v = args[0] ?? Number.NaN
     const lo = args[1] ?? Number.NaN
     const hi = args[2] ?? Number.NaN
-    if (Number.isNaN(v) || Number.isNaN(lo) || Number.isNaN(hi)) {
-      return Number.NaN
-    }
     return Math.min(Math.max(v, lo), hi)
   }
 }
@@ -117,13 +114,11 @@ const tokenize = (input: string): ReadonlyArray<Token> | null => {
         }
         if (i === expStart) return null
       }
-      // Reject trailing dot or identifier immediately glued to number
+      // Reject a dot or a name right after the number
       if (i < len && (input[i] === "." || isIdentStart(input[i] ?? ""))) {
         return null
       }
-      const value = Number(input.slice(start, i))
-      if (Number.isNaN(value)) return null
-      tokens.push({ kind: "num", value })
+      tokens.push({ kind: "num", value: Number(input.slice(start, i)) })
       continue
     }
 

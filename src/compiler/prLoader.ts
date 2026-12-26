@@ -5,16 +5,13 @@ import { detectLangFromPath } from "../core/syntax.js"
 import { PrSourceError } from "../errors.js"
 import type { DiffComment, PrFile } from "../schema/blocks.js"
 import type { FileStatus } from "../schema/common.js"
+import { openStruct, runProcess } from "./shared.js"
+import type { ProcessResult } from "./shared.js"
 
 export interface ParsedPrRef {
   readonly number: number
   readonly repo?: string
 }
-
-const openStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), [
-    Schema.Record(Schema.String, Schema.Unknown)
-  ])
 
 const GithubUserSchema = openStruct({
   login: Schema.optional(Schema.String)
@@ -69,50 +66,15 @@ const decodeSlurpedComments = Schema.decodeEffect(
   { onExcessProperty: "error" }
 )
 
-interface SpawnOutput {
-  readonly exitCode: number
-  readonly stdout: string
-  readonly stderr: string
-}
-
 const spawnCommand = (
   cmd: ReadonlyArray<string>,
   cwd?: string
-): Effect.Effect<SpawnOutput, PrSourceError> => {
-  const commandLabel = cmd.join(" ")
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const proc = Bun.spawn([...cmd], {
-        ...(cwd !== undefined ? { cwd } : {}),
-        stdout: "pipe",
-        stderr: "pipe"
-      })
-      const onAbort = () => {
-        try {
-          proc.kill()
-        } catch {
-          // Process already exited.
-        }
-      }
-      signal.addEventListener("abort", onAbort, { once: true })
-      try {
-        const [stdout, stderr, exitCode] = await Promise.all([
-          new Response(proc.stdout).text(),
-          new Response(proc.stderr).text(),
-          proc.exited
-        ])
-        return { exitCode, stdout, stderr }
-      } finally {
-        signal.removeEventListener("abort", onAbort)
-      }
-    },
-    catch: (error) =>
-      new PrSourceError({
-        command: commandLabel,
-        message: error instanceof Error ? error.message : String(error)
-      })
-  })
-}
+): Effect.Effect<ProcessResult, PrSourceError> =>
+  runProcess(cmd, cwd !== undefined ? { cwd } : {}).pipe(
+    Effect.mapError(
+      (message) => new PrSourceError({ command: cmd.join(" "), message })
+    )
+  )
 
 const runCheckedCommand = (
   cmd: ReadonlyArray<string>,

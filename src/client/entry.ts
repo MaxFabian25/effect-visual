@@ -9,15 +9,7 @@ const mountVisualApp = (): void => {
   const target = document.getElementById("ev-app")
   if (specEl === null || target === null) return
 
-  const rawText = specEl.textContent ?? ""
-  if (rawText.trim().length === 0) return
-
-  const doc = decodeVisualDocumentJsonSync(rawText)
-
-  if (doc.mode === "standalone") {
-    document.body.dataset.mode = "standalone"
-  }
-
+  const doc = decodeVisualDocumentJsonSync(specEl.textContent ?? "")
   Effect.runFork(Layer.launch(BrowserHost.mount(VisualApp, { doc }, target)))
 }
 

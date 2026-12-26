@@ -76,6 +76,9 @@ const IMPORT_RE =
 
 const isImportLine = (text: string): boolean => IMPORT_RE.test(text)
 
+const isFoldable = (row: DiffLineRow | undefined): boolean =>
+  row?.isImport === true && row.comments === undefined
+
 const stripWhitespace = (text: string): string => text.replace(/\s+/g, "")
 
 const normalizeForShingle = (text: string): string =>
@@ -112,7 +115,7 @@ const collapseWhitespacePairs = (
     const delCount = delEnd - delStart
     const addCount = addEnd - addStart
 
-    if (delCount > 0 && delCount === addCount) {
+    if (delCount === addCount) {
       let allWsOnly = true
       for (let k = 0; k < delCount; k += 1) {
         const d = entries[delStart + k]
@@ -169,29 +172,19 @@ const detectMoves = (
   const normText = lines.map((l) => normalizeForShingle(l.text))
   const alnumFlag = lines.map((l) => hasAlnum(l.text))
 
-  // Index 3-line contiguous deleted shingles
+  /** Three lines in a row of one kind, unless fewer than two hold a letter or digit. */
+  const keyAt = (i: number, kind: "add" | "del"): string | undefined => {
+    const at = [i, i + 1, i + 2]
+    return at.every((k) => lines[k]?.kind === kind) &&
+      at.filter((k) => alnumFlag[k]).length >= 2
+      ? at.map((k) => normText[k]).join("\0")
+      : undefined
+  }
+
   const delShingles = new Map<string, Array<number>>()
   for (let i = 0; i + 2 < lines.length; i += 1) {
-    const r0 = lines[i]
-    const r1 = lines[i + 1]
-    const r2 = lines[i + 2]
-    if (
-      r0 === undefined ||
-      r1 === undefined ||
-      r2 === undefined ||
-      r0.kind !== "del" ||
-      r1.kind !== "del" ||
-      r2.kind !== "del"
-    ) {
-      continue
-    }
-    const alnumCount =
-      (alnumFlag[i] ? 1 : 0) +
-      (alnumFlag[i + 1] ? 1 : 0) +
-      (alnumFlag[i + 2] ? 1 : 0)
-    if (alnumCount < 2) continue
-
-    const key = `${normText[i] ?? ""}\0${normText[i + 1] ?? ""}\0${normText[i + 2] ?? ""}`
+    const key = keyAt(i, "del")
+    if (key === undefined) continue
     let list = delShingles.get(key)
     if (list === undefined) {
       list = []
@@ -202,29 +195,11 @@ const detectMoves = (
 
   if (delShingles.size === 0) return moved
 
-  // Match 3-line contiguous added shingles in O(N)
+  // Match 3-line contiguous added shingles
   const usedDelStart = new Set<number>()
   for (let i = 0; i + 2 < lines.length; i += 1) {
-    const r0 = lines[i]
-    const r1 = lines[i + 1]
-    const r2 = lines[i + 2]
-    if (
-      r0 === undefined ||
-      r1 === undefined ||
-      r2 === undefined ||
-      r0.kind !== "add" ||
-      r1.kind !== "add" ||
-      r2.kind !== "add"
-    ) {
-      continue
-    }
-    const alnumCount =
-      (alnumFlag[i] ? 1 : 0) +
-      (alnumFlag[i + 1] ? 1 : 0) +
-      (alnumFlag[i + 2] ? 1 : 0)
-    if (alnumCount < 2) continue
-
-    const key = `${normText[i] ?? ""}\0${normText[i + 1] ?? ""}\0${normText[i + 2] ?? ""}`
+    const key = keyAt(i, "add")
+    if (key === undefined) continue
     const matches = delShingles.get(key)
     if (matches === undefined) continue
 
@@ -307,7 +282,6 @@ export const parseDiff = (
     entries = collapseWhitespacePairs(entries)
   }
 
-  // Index comments by side + line number
   const oldComments = new Map<number, Array<DiffComment>>()
   const newComments = new Map<number, Array<DiffComment>>()
   for (const c of options?.comments ?? []) {
@@ -321,7 +295,7 @@ export const parseDiff = (
     list.push(c)
   }
 
-  // Step 1: assign exact oldLine/newLine to EVERY line first
+  // Number every line before folding, so that hidden imports still count
   let curOld = 1
   let curNew = 1
   let additions = 0
@@ -364,9 +338,7 @@ export const parseDiff = (
           text: entry.text,
           oldLine,
           ...(importFlag ? { isImport: true } : {}),
-          ...(attached !== undefined && attached.length > 0
-            ? { comments: attached }
-            : {})
+          ...(attached !== undefined ? { comments: attached } : {})
         })
       )
     } else if (entry.kind === "add") {
@@ -380,9 +352,7 @@ export const parseDiff = (
           text: entry.text,
           newLine,
           ...(importFlag ? { isImport: true } : {}),
-          ...(attached !== undefined && attached.length > 0
-            ? { comments: attached }
-            : {})
+          ...(attached !== undefined ? { comments: attached } : {})
         })
       )
     } else {
@@ -411,13 +381,11 @@ export const parseDiff = (
 
   const placed = new Set(numbered.flatMap((row) => row.comments ?? []))
 
-  // Step 2: O(N) moved-block detection
   const movedSet = detectMoves(numbered)
   const withMoves: Array<DiffLineRow> = numbered.map((row, idx) =>
     movedSet.has(idx) ? { ...row, moved: true } : row
   )
 
-  // Step 3: fold contiguous uncommented import lines when hideImports is enabled
   let foldedImportLines = 0
   let finalRows: Array<DiffRow>
 
@@ -427,31 +395,15 @@ export const parseDiff = (
     while (i < withMoves.length) {
       const row = withMoves[i]
       if (row === undefined) break
-      const foldable =
-        row.kind !== "hunk" &&
-        row.kind !== "meta" &&
-        row.isImport === true &&
-        (row.comments === undefined || row.comments.length === 0)
-      if (!foldable) {
+      if (!isFoldable(row)) {
         finalRows.push(row)
         i += 1
         continue
       }
       let count = 0
-      while (i < withMoves.length) {
-        const cur = withMoves[i]
-        if (
-          cur !== undefined &&
-          cur.kind !== "hunk" &&
-          cur.kind !== "meta" &&
-          cur.isImport === true &&
-          (cur.comments === undefined || cur.comments.length === 0)
-        ) {
-          count += 1
-          i += 1
-        } else {
-          break
-        }
+      while (isFoldable(withMoves[i])) {
+        count += 1
+        i += 1
       }
       foldedImportLines += count
       finalRows.push(DiffRow.Folded({ count }))
@@ -539,7 +491,6 @@ export const pairSplitRows = (
       continue
     }
 
-    // Collect contiguous del then add block
     const dels: Array<DiffLineRow> = []
     const adds: Array<DiffLineRow> = []
     while (i < rows.length) {

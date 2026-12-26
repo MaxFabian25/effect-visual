@@ -14,6 +14,8 @@ import { compileVisualDocument } from "./build.js"
 import { checkExplanation } from "./checkExplanation.js"
 import { checkFigures } from "./checkFigures.js"
 import { checkRetry } from "./checkRetry.js"
+import { openStruct, runProcess } from "./shared.js"
+import type { ProcessResult } from "./shared.js"
 
 const isGlobalElement = (value: unknown): value is globalThis.Element =>
   typeof value === "object" &&
@@ -21,11 +23,6 @@ const isGlobalElement = (value: unknown): value is globalThis.Element =>
   "tagName" in value &&
   "getAttribute" in value &&
   "children" in value
-
-const openStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), [
-    Schema.Record(Schema.String, Schema.Unknown)
-  ])
 
 const MediaResponseSchema = openStruct({
   success: Schema.optional(Schema.Boolean)
@@ -214,10 +211,47 @@ const hasOpaqueBackgroundDecl = (decls: string): boolean => {
   return false
 }
 
+const auditDocumentA11y = (
+  doc: Window["document"],
+  prefix: string
+): ReadonlyArray<string> => {
+  const issues: Array<string> = []
+  for (const svg of doc.querySelectorAll("svg")) {
+    const ariaHidden = svg.getAttribute("aria-hidden") === "true"
+    const role = svg.getAttribute("role")
+    const ariaLabel = (svg.getAttribute("aria-label") ?? "").trim()
+    if (!ariaHidden && (role !== "img" || ariaLabel.length === 0)) {
+      issues.push(
+        `${prefix}: <svg> must have aria-hidden="true" or both role="img" and a non-empty aria-label.`
+      )
+    }
+  }
+  for (const el of doc.querySelectorAll("div[onclick], span[onclick]")) {
+    const role = (el.getAttribute("role") ?? "").trim().toLowerCase()
+    if (!INTERACTIVE_SEMANTIC_ROLES.has(role)) {
+      issues.push(
+        `${prefix}: <${el.tagName.toLowerCase()} onclick> lacks button/tab interactive role semantics.`
+      )
+    }
+  }
+  const bodyEl: unknown = doc.body
+  if (isGlobalElement(bodyEl)) {
+    for (const violation of auditMarkup(bodyEl.innerHTML)) {
+      issues.push(`Markup a11y [${violation.rule}]: ${violation.message}`)
+    }
+    const nameViolations = Effect.runSync(auditAccessibleNames(bodyEl))
+    for (const violation of nameViolations) {
+      issues.push(
+        `Accessible name [${violation.rule}]: ${violation.element}: ${violation.message}`
+      )
+    }
+  }
+  return issues
+}
+
 export const auditRenderedFragmentA11y = (
   fragmentHtml: string
 ): ReadonlyArray<string> => {
-  const issues: Array<string> = []
   const win = new Window()
   try {
     const parser = new win.DOMParser()
@@ -225,44 +259,10 @@ export const auditRenderedFragmentA11y = (
       `<!doctype html><html><body>${fragmentHtml}</body></html>`,
       "text/html"
     )
-    const svgElements = Array.from(doc.querySelectorAll("svg"))
-    for (const svg of svgElements) {
-      const ariaHidden = svg.getAttribute("aria-hidden") === "true"
-      const role = svg.getAttribute("role")
-      const ariaLabel = (svg.getAttribute("aria-label") ?? "").trim()
-      if (!ariaHidden && (role !== "img" || ariaLabel.length === 0)) {
-        issues.push(
-          'Mounted a11y: <svg> must have aria-hidden="true" or both role="img" and a non-empty aria-label.'
-        )
-      }
-    }
-    const clickableNonSemantic = Array.from(
-      doc.querySelectorAll("div[onclick], span[onclick]")
-    )
-    for (const el of clickableNonSemantic) {
-      const role = (el.getAttribute("role") ?? "").trim().toLowerCase()
-      if (!INTERACTIVE_SEMANTIC_ROLES.has(role)) {
-        issues.push(
-          `Mounted a11y: <${el.tagName.toLowerCase()} onclick> lacks button/tab interactive role semantics.`
-        )
-      }
-    }
-    const bodyEl: unknown = doc.body
-    if (isGlobalElement(bodyEl)) {
-      for (const violation of auditMarkup(bodyEl.innerHTML)) {
-        issues.push(`Markup a11y [${violation.rule}]: ${violation.message}`)
-      }
-      const nameViolations = Effect.runSync(auditAccessibleNames(bodyEl))
-      for (const violation of nameViolations) {
-        issues.push(
-          `Accessible name [${violation.rule}]: ${violation.element}: ${violation.message}`
-        )
-      }
-    }
+    return auditDocumentA11y(doc, "Mounted a11y")
   } finally {
     win.close()
   }
-  return issues
 }
 
 const readSource = Schema.decodeUnknownSync(
@@ -397,42 +397,7 @@ const auditPage = (htmlText: string) => {
       )
     }
 
-    const svgElements = Array.from(doc.querySelectorAll("svg"))
-    for (const svg of svgElements) {
-      const ariaHidden = svg.getAttribute("aria-hidden") === "true"
-      const role = svg.getAttribute("role")
-      const ariaLabel = (svg.getAttribute("aria-label") ?? "").trim()
-      if (!ariaHidden && (role !== "img" || ariaLabel.length === 0)) {
-        issues.push(
-          'Static check: <svg> must have aria-hidden="true" or both role="img" and a non-empty aria-label.'
-        )
-      }
-    }
-
-    const clickableNonSemantic = Array.from(
-      doc.querySelectorAll("div[onclick], span[onclick]")
-    )
-    for (const el of clickableNonSemantic) {
-      const role = (el.getAttribute("role") ?? "").trim().toLowerCase()
-      if (!INTERACTIVE_SEMANTIC_ROLES.has(role)) {
-        issues.push(
-          `Static check: <${el.tagName.toLowerCase()} onclick> lacks button/tab interactive role semantics.`
-        )
-      }
-    }
-
-    const bodyEl: unknown = doc.body
-    if (isGlobalElement(bodyEl)) {
-      for (const violation of auditMarkup(bodyEl.innerHTML)) {
-        issues.push(`Markup a11y [${violation.rule}]: ${violation.message}`)
-      }
-      const nameViolations = Effect.runSync(auditAccessibleNames(bodyEl))
-      for (const violation of nameViolations) {
-        issues.push(
-          `Accessible name [${violation.rule}]: ${violation.element}: ${violation.message}`
-        )
-      }
-    }
+    issues.push(...auditDocumentA11y(doc, "Static check"))
   } finally {
     win.close()
   }
@@ -443,44 +408,13 @@ const auditPage = (htmlText: string) => {
 export const checkStaticHtml = (htmlText: string): ReadonlyArray<string> =>
   auditPage(htmlText).issues
 
-interface SpawnResult {
-  readonly exitCode: number
-  readonly stdout: string
-  readonly stderr: string
-}
-
 const runAgentBrowser = (
   args: ReadonlyArray<string>
-): Effect.Effect<SpawnResult, never> =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const proc = Bun.spawn(["agent-browser", ...args], {
-        // Bun would pass the variables from before scripts/run-folder.ts set its own.
-        env: process.env,
-        stdout: "pipe",
-        stderr: "pipe"
-      })
-      const onAbort = () => {
-        try {
-          proc.kill()
-        } catch {
-          // Process already exited.
-        }
-      }
-      signal.addEventListener("abort", onAbort, { once: true })
-      try {
-        const [stdout, stderr, exitCode] = await Promise.all([
-          new Response(proc.stdout).text(),
-          new Response(proc.stderr).text(),
-          proc.exited
-        ])
-        return { exitCode, stdout, stderr }
-      } finally {
-        signal.removeEventListener("abort", onAbort)
-      }
-    },
-    catch: (error) => (error instanceof Error ? error.message : String(error))
-  }).pipe(
+): Effect.Effect<ProcessResult> =>
+  Effect.suspend(() =>
+    // Bun would pass the variables from before scripts/run-folder.ts set its own.
+    runProcess(["agent-browser", ...args], { env: process.env })
+  ).pipe(
     Effect.catch((message) =>
       Effect.succeed({ exitCode: -1, stdout: "", stderr: message })
     )
@@ -654,10 +588,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
         issues.push(name + ': missing code "' + step.code.slice(0, 64) + '"');
     }
   }
-  const figures = (spec.blocks || []).filter(b => b._tag === 'Figure');
+  const figures = spec.blocks.filter(b => b._tag === 'Figure');
   issues.push(...(${checkFigures.toString()})(figures, showsContent, color => parseColor(color)[3] > 0));
   if (retry) issues.push(...(${checkRetry.toString()})(model, spec.blocks.find(b => b._tag === 'Playground'), policy, selected, color => parseColor(color)[3] > 0));
-  const expected = (spec.blocks || []).flatMap(b =>
+  const expected = spec.blocks.flatMap(b =>
     b._tag === 'Chart' ? [b] : b._tag === 'Playground' && b.chart ? [b.chart] : []
   );
   for (const [i, block] of expected.entries()) {

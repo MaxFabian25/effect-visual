@@ -151,7 +151,7 @@ export const describeSteps = ({ rows }: StepsFigure): string =>
 const formatInstant = (unit: string, at: Instant): string =>
   typeof at === "number" ? formatAmount(at, unit) : at
 
-export const formatLength = (unit: string, from: Instant, to: Instant) => {
+const formatLength = (unit: string, from: Instant, to: Instant) => {
   const length = instantValue(unit, to) - instantValue(unit, from)
   if (unit !== "clock")
     return formatAmount(Number(length.toPrecision(12)), unit)

@@ -261,7 +261,6 @@ const routeEdgeRaw = (
     }
   }
 
-  // Vertical layout
   if (isBackEdge || dst.y <= src.y) {
     const x1 = round1(src.x + src.width)
     const y1 = round1(src.y + src.height / 2)
@@ -504,17 +503,16 @@ export const computeGraphLayout = (
     maxY = Math.max(maxY, re.y1, re.y2, re.cy1, re.cy2, re.ly + labelHalfH)
   }
 
-  const shiftX = Number.isFinite(minX) && minX < PAD ? round1(PAD - minX) : 0
-  const shiftY = Number.isFinite(minY) && minY < PAD ? round1(PAD - minY) : 0
+  const shiftX = minX < PAD ? round1(PAD - minX) : 0
+  const shiftY = minY < PAD ? round1(PAD - minY) : 0
 
-  const shiftedNodes: Array<PositionedGraphNode> =
-    shiftX === 0 && shiftY === 0
-      ? positionedNodes
-      : positionedNodes.map((pn) => ({
-          ...pn,
-          x: round1(pn.x + shiftX),
-          y: round1(pn.y + shiftY)
-        }))
+  const shiftedNodes: Array<PositionedGraphNode> = positionedNodes.map(
+    (pn) => ({
+      ...pn,
+      x: round1(pn.x + shiftX),
+      y: round1(pn.y + shiftY)
+    })
+  )
 
   const positionedEdges: Array<PositionedGraphEdge> = rawEdges.map((re) => {
     const x1 = round1(re.x1 + shiftX)
