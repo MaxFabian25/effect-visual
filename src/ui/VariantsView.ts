@@ -25,50 +25,46 @@ const initial = (block: typeof VariantsBlockSchema.Type) => ({
   selected: 0
 })
 
+const Draft = Schema.Struct({
+  ...VariantSchema.fields,
+  heading: Schema.String,
+  description: Schema.String,
+  action: Schema.String
+})
+const Model = Schema.Struct({
+  drafts: Schema.NonEmptyArray(Draft),
+  selected: Schema.Int
+})
+
+const editDraft = (
+  { drafts, selected }: typeof Model.Type,
+  edit: (draft: typeof Draft.Type) => typeof Draft.Type
+) => ({
+  drafts: Arr.map(drafts, (d, i) => (i === selected ? edit(d) : d)),
+  selected
+})
+
 export const VariantsView = Html.component({
   name: "VariantsView",
   props: Schema.Struct({ block: VariantsBlockSchema }),
-  model: Schema.Struct({
-    drafts: Schema.NonEmptyArray(
-      Schema.Struct({
-        ...VariantSchema.fields,
-        heading: Schema.String,
-        description: Schema.String,
-        action: Schema.String
-      })
-    ),
-    selected: Schema.Int
-  }),
+  model: Model,
   message: Message
 }).make({
   init: ($) => initial($.props.block),
   update: {
     Pick: ($, { index }) => $.evolve({ selected: index }),
     Edit: ($, { field, value }) =>
-      $.evolve({
-        drafts: (all) =>
-          Arr.map(all, (d, i) =>
-            i === $.model.selected ? { ...d, [field]: value } : d
-          )
-      }),
+      editDraft($.model, (d) => ({ ...d, [field]: value })),
     Layout: ($) =>
-      $.evolve({
-        drafts: (all) =>
-          Arr.map(all, (d, i) =>
-            i === $.model.selected
-              ? { ...d, layout: d.layout === "inline" ? "stacked" : "inline" }
-              : d
-          )
-      }),
+      editDraft($.model, (d) => ({
+        ...d,
+        layout: d.layout === "inline" ? "stacked" : "inline"
+      })),
     Emphasis: ($) =>
-      $.evolve({
-        drafts: (all) =>
-          Arr.map(all, (d, i) =>
-            i === $.model.selected
-              ? { ...d, emphasis: d.emphasis === "solid" ? "outline" : "solid" }
-              : d
-          )
-      }),
+      editDraft($.model, (d) => ({
+        ...d,
+        emphasis: d.emphasis === "solid" ? "outline" : "solid"
+      })),
     Reset: ($) => initial($.props.block)
   },
   view: (h, model) => {

@@ -4,7 +4,7 @@ import * as UiSchema from "effect/ui/UiSchema"
 import { projectScene } from "../core/simulation.js"
 import { SimulationBlockSchema } from "../schema/scenes.js"
 import type { SimulationBlock } from "../schema/scenes.js"
-import { formatNumber } from "./helpers.js"
+import { formatNumber, seriesColor } from "./helpers.js"
 import { ScenarioCopy } from "./ScenarioCopy.js"
 
 const ticks = 100
@@ -40,7 +40,6 @@ const playbackMs = 8000
 const timeDisplay = new Intl.NumberFormat("en-US", {
   maximumSignificantDigits: 5
 })
-const color = (index: number) => `var(--ev-chart-${String((index % 6) + 1)})`
 
 export const SimulationView = Html.component({
   name: "SimulationView",
@@ -111,10 +110,13 @@ export const SimulationView = Html.component({
                 .attrs({ id: light(index), cx: "34%", cy: "28%", r: "74%" })
                 .children(
                   h.stop.attrs({ offset: "0%", "stop-color": "white" }),
-                  h.stop.attrs({ offset: "35%", "stop-color": color(index) }),
+                  h.stop.attrs({
+                    offset: "35%",
+                    "stop-color": seriesColor(index)
+                  }),
                   h.stop.attrs({
                     offset: "100%",
-                    "stop-color": `color-mix(in oklch, ${color(index)}, black 52%)`
+                    "stop-color": `color-mix(in oklch, ${seriesColor(index)}, black 52%)`
                   })
                 )
             )
@@ -125,7 +127,7 @@ export const SimulationView = Html.component({
               h.path.attrs({
                 d: path,
                 fill: "none",
-                stroke: color(index),
+                stroke: seriesColor(index),
                 "stroke-width": "1.7",
                 "stroke-dasharray": index % 2 === 0 ? "none" : "5 4"
               })
@@ -185,7 +187,7 @@ export const SimulationView = Html.component({
             h.div.children(
               h.span
                 .class("ev-scene-key")
-                .attr("style", `background:${color(index)}`),
+                .attr("style", `background:${seriesColor(index)}`),
               h.span.children(label),
               h.span.class("ev-mono").children(value)
             )
