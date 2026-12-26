@@ -733,8 +733,12 @@ describe("Interactive MVU components", () => {
   })
 
   test.each([
-    ["to the same state", "abcd", ["bb", "bb", "bb"]],
-    ["both ways", "abcdef", ["ef", "ef", "ef", "fe", "fe", "fe"]]
+    ["to the same state", ["a", "b", "c", "d"], ["bb", "bb", "bb"]],
+    [
+      "both ways",
+      ["a", "b", "c", "d", "e", "f"],
+      ["ef", "ef", "ef", "fe", "fe", "fe"]
+    ]
   ])(
     "the drawing holds the number of every repeated transition %s",
     async (_, states, transitions) => {
@@ -744,7 +748,7 @@ describe("Interactive MVU components", () => {
             title: "Retry",
             ariaLabel: "Retry state machine",
             initial: "a",
-            states: [...states].map((id) => ({ id, label: id })),
+            states: states.map((id) => ({ id, label: id })),
             transitions: transitions.map((pair, i) => ({
               from: pair.charAt(0),
               to: pair.charAt(1),
