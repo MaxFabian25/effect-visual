@@ -4,7 +4,7 @@ import * as UiSchema from "effect/ui/UiSchema"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
-import { evalExpr } from "../core/expr.js"
+import { evalExpr, withoutNoise } from "../core/expr.js"
 import { calculate, decide } from "../core/decision.js"
 import type { Inputs } from "../core/decision.js"
 import { ChartBlockSchema, PlaygroundBlockSchema } from "../schema/blocks.js"
@@ -221,7 +221,7 @@ export const PlaygroundView = PlaygroundDef.make({
     const chart = block.chart
     const referenceLine = chart?.referenceLine && {
       ...chart.referenceLine,
-      value: evalExpr(chart.referenceLine.value, evalScope)
+      value: withoutNoise(evalExpr(chart.referenceLine.value, evalScope))
     }
     const linkedChartBlock: ChartBlock | undefined =
       chart &&
@@ -235,7 +235,9 @@ export const PlaygroundView = PlaygroundDef.make({
           series: chart.series.map(({ name, values }) => ({
             name,
             values: values.map((value) =>
-              typeof value === "string" ? evalExpr(value, evalScope) : value
+              typeof value === "string"
+                ? withoutNoise(evalExpr(value, evalScope))
+                : value
             )
           })),
           unit: chart.unit,

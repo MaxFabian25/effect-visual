@@ -1,6 +1,6 @@
 import { Predicate } from "effect"
 import type { PlaygroundBlock, PlaygroundDecision } from "../schema/blocks.js"
-import { evalExpr } from "./expr.js"
+import { evalExpr, withoutNoise } from "./expr.js"
 
 export type Inputs = Readonly<Record<string, string | number | boolean>>
 
@@ -9,7 +9,7 @@ export const calculate = (block: PlaygroundBlock, values: Inputs) => {
   const outputs = block.outputs.map((out) => {
     const val = evalExpr(out.expr, scope)
     scope[out.id] = val
-    return { out, val }
+    return { out, val: withoutNoise(val) }
   })
   return { scope, outputs }
 }
@@ -33,8 +33,8 @@ const rank = (
     const { scope } = calculate(block, { ...inputs, ...values })
     return {
       label,
-      cost: evalExpr(goal.cost, scope),
-      result: evalExpr(goal.result, scope)
+      cost: withoutNoise(evalExpr(goal.cost, scope)),
+      result: withoutNoise(evalExpr(goal.result, scope))
     }
   })
   if (

@@ -7,18 +7,28 @@ type Token =
 type MathFn = (args: ReadonlyArray<number>) => number
 
 const finite = (value: number) => (Number.isFinite(value) ? value : Number.NaN)
-/**
- * Arithmetic with fractions leaves noise after the 15th digit, as in 3 * 1.1.
- * In a sum, that digit is counted in the largest part, as in 1.001 - 1.
- */
-const withoutNoise = (value: number, largest = Math.abs(value)) => {
+/** Arithmetic with fractions leaves noise after the 15th digit, as in 3 * 1.1. */
+export const withoutNoise = (value: number, largest = Math.abs(value)) => {
   const decimals = 14 - Math.floor(Math.log10(largest))
   return Number.isInteger(value) || decimals > 100
     ? value
     : Number(value.toFixed(Math.max(0, decimals)))
 }
-const add = (left: number, right: number) =>
-  withoutNoise(left + right, Math.max(Math.abs(left), Math.abs(right)))
+/** Where most of a sum cancels, as in 1.001 - 1, the noise moves up to digits that a reader sees. */
+const add = (left: number, right: number) => {
+  const sum = left + right
+  const largest = Math.max(Math.abs(left), Math.abs(right))
+  return Math.abs(sum) * 10 < largest ? withoutNoise(sum, largest) : sum
+}
+/** Noise doesn't decide a comparison: 3 * 1.1 is at most 3.3. */
+const compare = (
+  left: number,
+  right: number,
+  holds: (left: number, right: number) => boolean
+) =>
+  Number.isNaN(left) || Number.isNaN(right)
+    ? Number.NaN
+    : Number(holds(withoutNoise(left), withoutNoise(right)))
 const truthValue = (value: number) =>
   Number.isNaN(value) ? Number.NaN : Number(value !== 0)
 
@@ -270,21 +280,9 @@ class ExprParser {
     let left = this.parseComparison()
     while (true) {
       if (this.matchOp("==")) {
-        const right = this.parseComparison()
-        left =
-          Number.isNaN(left) || Number.isNaN(right)
-            ? Number.NaN
-            : left === right
-              ? 1
-              : 0
+        left = compare(left, this.parseComparison(), (l, r) => l === r)
       } else if (this.matchOp("!=")) {
-        const right = this.parseComparison()
-        left =
-          Number.isNaN(left) || Number.isNaN(right)
-            ? Number.NaN
-            : left !== right
-              ? 1
-              : 0
+        left = compare(left, this.parseComparison(), (l, r) => l !== r)
       } else {
         break
       }
@@ -296,37 +294,13 @@ class ExprParser {
     let left = this.parseAdditive()
     while (true) {
       if (this.matchOp("<")) {
-        const right = this.parseAdditive()
-        left =
-          Number.isNaN(left) || Number.isNaN(right)
-            ? Number.NaN
-            : left < right
-              ? 1
-              : 0
+        left = compare(left, this.parseAdditive(), (l, r) => l < r)
       } else if (this.matchOp("<=")) {
-        const right = this.parseAdditive()
-        left =
-          Number.isNaN(left) || Number.isNaN(right)
-            ? Number.NaN
-            : left <= right
-              ? 1
-              : 0
+        left = compare(left, this.parseAdditive(), (l, r) => l <= r)
       } else if (this.matchOp(">")) {
-        const right = this.parseAdditive()
-        left =
-          Number.isNaN(left) || Number.isNaN(right)
-            ? Number.NaN
-            : left > right
-              ? 1
-              : 0
+        left = compare(left, this.parseAdditive(), (l, r) => l > r)
       } else if (this.matchOp(">=")) {
-        const right = this.parseAdditive()
-        left =
-          Number.isNaN(left) || Number.isNaN(right)
-            ? Number.NaN
-            : left >= right
-              ? 1
-              : 0
+        left = compare(left, this.parseAdditive(), (l, r) => l >= r)
       } else {
         break
       }
@@ -436,6 +410,7 @@ class ExprParser {
   }
 }
 
+/** The exact result, for use in another formula. Remove its noise before you show it. */
 export const evalExpr = (
   expr: string | number,
   vars: Readonly<Record<string, number | boolean | string>> = {}
@@ -445,5 +420,5 @@ export const evalExpr = (
   const tokens = tokenize(expr)
   if (tokens === null) return Number.NaN
   const parser = new ExprParser(tokens, vars)
-  return withoutNoise(parser.parse())
+  return parser.parse()
 }

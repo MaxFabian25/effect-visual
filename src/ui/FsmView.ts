@@ -382,8 +382,9 @@ export const FsmView = FsmDef.make({
         })
       )
     })
-    // Repeated arrows to the same state stack upwards, past the first row.
+    // Repeated arrows between the same states can put a number outside the states' own area.
     const top = Math.min(0, ...edgeLabels.map(({ y }) => y - 15))
+    const drawn = Math.max(height, ...edgeLabels.map(({ y }) => y + 15)) - top
 
     return h.section.class("ev-panel ev-system ev-fsm").children(
       h.div
@@ -402,8 +403,8 @@ export const FsmView = FsmDef.make({
           h.svg
             .attrs({
               width: String(width),
-              height: String(height - top),
-              viewBox: `0 ${String(top)} ${String(width)} ${String(height - top)}`,
+              height: String(drawn),
+              viewBox: `0 ${String(top)} ${String(width)} ${String(drawn)}`,
               role: "img",
               "aria-label": block.ariaLabel
             })
