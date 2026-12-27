@@ -53,15 +53,10 @@ export const classifyFile = (path: string): FileCategory => {
 const UTF8_ENCODER = new TextEncoder()
 const UTF8_DECODER = new TextDecoder("utf-8")
 
-export const unquoteGitPath = (raw: string, quoted?: boolean): string => {
-  const isQuoted =
-    quoted ?? (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"'))
-  if (!isQuoted) return raw
+export const unquoteGitPath = (raw: string): string => {
+  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return raw
 
-  const inner =
-    raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')
-      ? raw.slice(1, -1)
-      : raw
+  const inner = raw.slice(1, -1)
 
   const bytes: Array<number> = []
   let i = 0

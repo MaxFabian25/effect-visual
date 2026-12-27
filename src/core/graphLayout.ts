@@ -10,7 +10,6 @@ export interface PositionedGraphNode {
   readonly width: number
   readonly height: number
   readonly rank: number
-  readonly order: number
 }
 
 export interface PositionedGraphEdge {
@@ -406,10 +405,10 @@ export const computeGraphLayout = (
       const startY = PAD + (contentHeight - layerHeight) / 2
       const x = PAD + r * (NODE_W + H_COL_GAP)
 
-      for (let order = 0; order < layer.length; order += 1) {
-        const node = layer[order]
+      for (let i = 0; i < layer.length; i += 1) {
+        const node = layer[i]
         if (node === undefined) continue
-        const y = startY + order * (NODE_H + H_ROW_GAP)
+        const y = startY + i * (NODE_H + H_ROW_GAP)
         const pNode: PositionedGraphNode = {
           node,
           id: node.id,
@@ -417,8 +416,7 @@ export const computeGraphLayout = (
           y: round1(y),
           width: NODE_W,
           height: NODE_H,
-          rank: r,
-          order
+          rank: r
         }
         positionedNodes.push(pNode)
         positionedById.set(node.id, pNode)
@@ -448,7 +446,6 @@ export const computeGraphLayout = (
         for (let c = 0; c < rowNodes.length; c += 1) {
           const node = rowNodes[c]
           if (node === undefined) continue
-          const order = sr * 2 + c
           const pNode: PositionedGraphNode = {
             node,
             id: node.id,
@@ -456,8 +453,7 @@ export const computeGraphLayout = (
             y: round1(currentY),
             width: NODE_W,
             height: NODE_H,
-            rank: r,
-            order
+            rank: r
           }
           positionedNodes.push(pNode)
           positionedById.set(node.id, pNode)
