@@ -107,7 +107,7 @@ export const SequenceView = Html.component({
   view: (h, { current }) => {
     const { block } = h.props
     const { actors, steps } = block
-    const count = Math.max(1, actors.length)
+    const count = actors.length
     const lanes = new Map(
       actors.map(({ id, label }, index) => [id, { label, index }])
     )

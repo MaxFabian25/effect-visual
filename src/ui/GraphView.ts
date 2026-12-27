@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema"
 import { computeBlastRadius, computeGraphLayout } from "../core/graphLayout.js"
 import { GraphBlockSchema } from "../schema/blocks.js"
 import type { GraphEdge, GraphNode } from "../schema/blocks.js"
-import { renderBadges, toneColors } from "./helpers.js"
+import { panelHeading, toneColors } from "./helpers.js"
 
 const OrientationOverrideSchema = Schema.Literals([
   "auto",
@@ -121,8 +121,8 @@ export const GraphView = GraphDef.make({
     )
     const layout = computeGraphLayout(block.nodes, block.edges, containerWidth)
     const groups = block.groups ?? []
-    const arrow = h.id("arrow")
     const toneArrows = {
+      default: { id: h.id("arrow"), fill: "var(--ev-fg-muted)" },
       accent: { id: h.id("arrow-accent"), fill: toneColors("accent").stroke },
       ok: { id: h.id("arrow-ok"), fill: toneColors("ok").stroke },
       warn: { id: h.id("arrow-warn"), fill: toneColors("warn").stroke },
@@ -165,22 +165,30 @@ export const GraphView = GraphDef.make({
       return false
     }
 
+    const edgeState = ({ from, to }: Pick<GraphEdge, "from" | "to">) => {
+      const srcNode = nodeMap.get(from)
+      const dstNode = nodeMap.get(to)
+      const dimmed =
+        (srcNode !== undefined && isNodeDimmed(srcNode)) ||
+        (dstNode !== undefined && isNodeDimmed(dstNode))
+      const highlighted =
+        selectedNode !== undefined &&
+        blast !== undefined &&
+        !dimmed &&
+        (from === selectedNode.id ||
+          to === selectedNode.id ||
+          (blast.upstream.has(from) && blast.upstream.has(to)) ||
+          (blast.downstream.has(from) && blast.downstream.has(to)))
+      return { dimmed, highlighted }
+    }
+
     const fit = model.zoom === 1 && model.orientationOverride === "auto"
     const alongside =
       layout.orientation === "vertical" && rawW <= 320 && model.zoom === 1
     return h.section
       .class("ev-panel ev-system", alongside && "ev-alongside")
       .children(
-        h.div
-          .class("ev-panel-head")
-          .children(
-            h.div.children(
-              h.h2.class("ev-title").children(block.title),
-              block.subtitle !== undefined &&
-                h.p.class("ev-sub").children(block.subtitle)
-            ),
-            renderBadges(h, block.badges)
-          ),
+        panelHeading(h, block),
         h.div
           .class("ev-canvas", fit && "ev-fit")
           .attrs(
@@ -199,21 +207,6 @@ export const GraphView = GraphDef.make({
               })
               .children(
                 h.defs.children(
-                  h.marker
-                    .attrs({
-                      id: arrow,
-                      markerWidth: "8",
-                      markerHeight: "8",
-                      refX: "8",
-                      refY: "4",
-                      orient: "auto"
-                    })
-                    .children(
-                      h.path.attrs({
-                        d: "M0 0L8 4L0 8Z",
-                        fill: "var(--ev-fg-muted)"
-                      })
-                    ),
                   ...Object.values(toneArrows).map((marker) =>
                     h.marker
                       .attrs({
@@ -234,37 +227,11 @@ export const GraphView = GraphDef.make({
                 ),
                 h.g.children(
                   ...layout.edges.map((pe) => {
-                    const srcNode = nodeMap.get(pe.from)
-                    const dstNode = nodeMap.get(pe.to)
-                    const dimmed =
-                      (srcNode !== undefined && isNodeDimmed(srcNode)) ||
-                      (dstNode !== undefined && isNodeDimmed(dstNode))
-                    const highlighted =
-                      selectedNode !== undefined &&
-                      blast !== undefined &&
-                      !dimmed &&
-                      (pe.from === selectedNode.id ||
-                        pe.to === selectedNode.id ||
-                        (blast.upstream.has(pe.from) &&
-                          (blast.upstream.has(pe.to) ||
-                            pe.to === selectedNode.id)) ||
-                        ((blast.downstream.has(pe.from) ||
-                          pe.from === selectedNode.id) &&
-                          blast.downstream.has(pe.to)))
-                    const edgeTone =
-                      pe.edge.tone !== undefined && pe.edge.tone !== "default"
-                        ? pe.edge.tone
-                        : undefined
-                    const stroke = highlighted
-                      ? toneArrows.accent.fill
-                      : edgeTone !== undefined
-                        ? toneArrows[edgeTone].fill
-                        : "var(--ev-fg-muted)"
-                    const markerId = highlighted
-                      ? toneArrows.accent.id
-                      : edgeTone !== undefined
-                        ? toneArrows[edgeTone].id
-                        : arrow
+                    const { dimmed, highlighted } = edgeState(pe)
+                    const marker =
+                      toneArrows[
+                        highlighted ? "accent" : (pe.edge.tone ?? "default")
+                      ]
 
                     return h.g
                       .attrs(dimmed ? { opacity: "0.25" } : {})
@@ -272,8 +239,8 @@ export const GraphView = GraphDef.make({
                         h.path.attrs({
                           d: pe.d,
                           fill: "none",
-                          stroke,
-                          "marker-end": `url(#${markerId})`,
+                          stroke: marker.fill,
+                          "marker-end": `url(#${marker.id})`,
                           "stroke-width": highlighted ? "2" : "1.5",
                           ...(pe.edge.style === "dashed" || pe.isBackEdge
                             ? { "stroke-dasharray": "5 4" }
@@ -347,23 +314,7 @@ export const GraphView = GraphDef.make({
                       layout.orientation === "horizontal" && !pe.isBackEdge
                         ? pe.ly - 39
                         : pe.ly
-                    const srcNode = nodeMap.get(pe.from)
-                    const dstNode = nodeMap.get(pe.to)
-                    const dimmed =
-                      (srcNode !== undefined && isNodeDimmed(srcNode)) ||
-                      (dstNode !== undefined && isNodeDimmed(dstNode))
-                    const highlighted =
-                      selectedNode !== undefined &&
-                      blast !== undefined &&
-                      !dimmed &&
-                      (pe.from === selectedNode.id ||
-                        pe.to === selectedNode.id ||
-                        (blast.upstream.has(pe.from) &&
-                          (blast.upstream.has(pe.to) ||
-                            pe.to === selectedNode.id)) ||
-                        ((blast.downstream.has(pe.from) ||
-                          pe.from === selectedNode.id) &&
-                          blast.downstream.has(pe.to)))
+                    const { dimmed, highlighted } = edgeState(pe)
                     return h.g
                       .attrs(dimmed ? { opacity: "0.25" } : {})
                       .children(

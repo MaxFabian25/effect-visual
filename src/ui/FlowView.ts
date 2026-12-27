@@ -4,10 +4,9 @@ import * as UiSchema from "effect/ui/UiSchema"
 import { layoutFlow } from "../core/flow.js"
 import { FlowBlockSchema } from "../schema/scenes.js"
 import { ScenarioCopy } from "./ScenarioCopy.js"
-import { formatMeasurement } from "./helpers.js"
+import { formatMeasurement, seriesColor } from "./helpers.js"
 
 const Message = UiSchema.TaggedEnum({ Selected: { index: Schema.Int } })
-const color = (index: number) => `var(--ev-chart-${String((index % 6) + 1)})`
 
 export const FlowView = Html.component({
   name: "FlowView",
@@ -68,7 +67,7 @@ export const FlowView = Html.component({
                   return h.path
                     .attrs({
                       d: `M0 ${a} C48 ${a} 52 ${b} 100 ${b} V${c} C52 ${c} 48 ${d} 0 ${d}Z`,
-                      fill: color(sourceIndex),
+                      fill: seriesColor(sourceIndex),
                       opacity:
                         model.selected === index
                           ? "1"
@@ -95,7 +94,7 @@ export const FlowView = Html.component({
             .children(
               h.span
                 .class("ev-scene-key")
-                .attr("style", `background:${color(band.sourceIndex)}`),
+                .attr("style", `background:${seriesColor(band.sourceIndex)}`),
               h.span.children(`${band.from} → ${band.to}`),
               h.strong.class("ev-mono").children(quantity)
             )

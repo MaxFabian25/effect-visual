@@ -1,17 +1,9 @@
 import * as Html from "effect/ui/html/Html"
 import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
-import { FsmBlockSchema } from "../schema/blocks.js"
+import { FsmBlockSchema, FsmTransitionSchema } from "../schema/blocks.js"
 import type { FsmState, FsmTransition } from "../schema/blocks.js"
-import { toneColors } from "./helpers.js"
-
-const FsmHistoryEntrySchema = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-  event: Schema.String,
-  guard: Schema.optional(Schema.String),
-  action: Schema.optional(Schema.String)
-})
+import { panelHeading, toneColors } from "./helpers.js"
 
 const FsmPropsSchema = Schema.Struct({
   block: FsmBlockSchema
@@ -19,7 +11,7 @@ const FsmPropsSchema = Schema.Struct({
 
 const FsmModelSchema = Schema.Struct({
   currentState: Schema.String,
-  history: Schema.Array(FsmHistoryEntrySchema)
+  history: Schema.Array(FsmTransitionSchema)
 })
 
 const FsmMessage = UiSchema.TaggedEnum({
@@ -141,7 +133,6 @@ const arrowHeadPoints = (tip: Point, from: Point): string => {
 }
 
 interface EventChip {
-  readonly key: string
   readonly label: string
   readonly transitionIndex: number
   readonly isLegal: boolean
@@ -174,7 +165,6 @@ const buildEventChips = (
             ? ` [${entry.t.guard}]`
             : ` → ${entry.t.to}`
         chips.push({
-          key: `${eventName}-${String(entry.index)}`,
           label: `${eventName}${suffix}`,
           transitionIndex: entry.index,
           isLegal: true
@@ -184,7 +174,6 @@ const buildEventChips = (
       const chosen = legalEntries[0] ?? entries[0]
       if (chosen !== undefined) {
         chips.push({
-          key: eventName,
           label: eventName,
           transitionIndex: chosen.index,
           isLegal: legalEntries.length > 0
@@ -216,18 +205,9 @@ export const FsmView = FsmDef.make({
       ) {
         return $.model
       }
-      const nextEntry = {
-        from: transition.from,
-        to: transition.to,
-        event: transition.event,
-        ...(transition.guard !== undefined ? { guard: transition.guard } : {}),
-        ...(transition.action !== undefined
-          ? { action: transition.action }
-          : {})
-      }
       return $.evolve({
         currentState: transition.to,
-        history: (prev) => [...prev, nextEntry]
+        history: (prev) => [...prev, { ...transition }]
       })
     },
     Undo: ($) => {
@@ -287,6 +267,28 @@ export const FsmView = FsmDef.make({
       const stroke = isLegal ? "var(--ev-accent)" : "var(--ev-fg-muted)"
       const strokeW = isLegal ? "2" : "1.5"
       const labelText = String(index + 1)
+      const drawEdge = (d: string, tip: Point, from: Point) => {
+        const group = h.g.attr(
+          "style",
+          isLegal ? "cursor: pointer" : "cursor: default"
+        )
+        return (
+          isLegal
+            ? group.on("click", FsmMessage.Fire({ transitionIndex: index }))
+            : group
+        ).children(
+          h.path.attrs({
+            d,
+            fill: "none",
+            stroke,
+            "stroke-width": strokeW
+          }),
+          h.polygon.attrs({
+            points: arrowHeadPoints(tip, from),
+            fill: stroke
+          })
+        )
+      }
 
       if (t.from === t.to) {
         const seen = selfLoopSeen.get(t.from) ?? 0
@@ -305,26 +307,7 @@ export const FsmView = FsmDef.make({
           text: labelText,
           isLegal
         })
-        const selfGroup = h.g.attr(
-          "style",
-          isLegal ? "cursor: pointer" : "cursor: default"
-        )
-        return (
-          isLegal
-            ? selfGroup.on("click", FsmMessage.Fire({ transitionIndex: index }))
-            : selfGroup
-        ).children(
-          h.path.attrs({
-            d,
-            fill: "none",
-            stroke,
-            "stroke-width": strokeW
-          }),
-          h.polygon.attrs({
-            points: arrowHeadPoints(tip, tangentFrom),
-            fill: stroke
-          })
-        )
+        return drawEdge(d, tip, tangentFrom)
       }
 
       const dirKey = `${t.from}->${t.to}`
@@ -361,41 +344,14 @@ export const FsmView = FsmDef.make({
       })
 
       const d = `M ${String(startPt.x)} ${String(startPt.y)} Q ${String(ctrl.x)} ${String(ctrl.y)} ${String(endPt.x)} ${String(endPt.y)}`
-      const edgeGroup = h.g.attr(
-        "style",
-        isLegal ? "cursor: pointer" : "cursor: default"
-      )
-      return (
-        isLegal
-          ? edgeGroup.on("click", FsmMessage.Fire({ transitionIndex: index }))
-          : edgeGroup
-      ).children(
-        h.path.attrs({
-          d,
-          fill: "none",
-          stroke,
-          "stroke-width": strokeW
-        }),
-        h.polygon.attrs({
-          points: arrowHeadPoints(endPt, ctrl),
-          fill: stroke
-        })
-      )
+      return drawEdge(d, endPt, ctrl)
     })
     // Repeated arrows between the same states can put a number outside the states' own area.
     const top = Math.min(0, ...edgeLabels.map(({ y }) => y - 15))
     const drawn = Math.max(height, ...edgeLabels.map(({ y }) => y + 15)) - top
 
     return h.section.class("ev-panel ev-system ev-fsm").children(
-      h.div
-        .class("ev-panel-head")
-        .children(
-          h.div.children(
-            h.h2.class("ev-title").children(block.title),
-            block.subtitle !== undefined &&
-              h.p.class("ev-sub").children(block.subtitle)
-          )
-        ),
+      panelHeading(h, block),
       h.div
         .class("ev-canvas ev-fit")
         .attr("style", `--ev-diagram-width: ${String(width)}px`)

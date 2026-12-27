@@ -8,7 +8,8 @@ import {
   difference,
   formatDifference,
   formatMeasurement,
-  formatSignedDelta
+  formatSignedDelta,
+  panelHeading
 } from "./helpers.js"
 
 const CompareModeSchema = Schema.Literals(["side-by-side", "overlay"])
@@ -80,15 +81,7 @@ export const CompareView = CompareDef.make({
     const afterLabel = block.afterLabel ?? "After"
 
     return h.section.class("ev-panel ev-compare").children(
-      h.div
-        .class("ev-panel-head")
-        .children(
-          h.div.children(
-            h.h2.class("ev-title").children(block.title),
-            block.subtitle !== undefined &&
-              h.p.class("ev-sub").children(block.subtitle)
-          )
-        ),
+      panelHeading(h, block),
       h.div.class("ev-toolbar").children(
         h.div.class("ev-seg").children(
           h.button

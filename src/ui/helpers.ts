@@ -1,8 +1,9 @@
 import { BigDecimal } from "effect"
 import type { Html } from "effect/ui/html"
+import type { PanelBlock } from "../schema/blocks.js"
 import type { Badge, Callout, Tone } from "../schema/common.js"
 
-export interface TonePalette {
+interface TonePalette {
   readonly fill: string
   readonly stroke: string
   readonly text: string
@@ -43,6 +44,9 @@ export const toneColors = (tone?: Tone): TonePalette => {
       }
   }
 }
+
+export const seriesColor = (index: number) =>
+  `var(--ev-chart-${String((Math.max(0, index) % 6) + 1)})`
 
 const numberFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2
@@ -140,6 +144,28 @@ export const renderBadges = <M>(
       )
     )
 }
+
+export const panelHeading = <M>(
+  h: Html.H<M>,
+  block: Pick<PanelBlock, "title" | "subtitle" | "badges">
+) =>
+  h.div
+    .class("ev-panel-head")
+    .children(
+      h.div.children(
+        h.h2.class("ev-title").children(block.title),
+        block.subtitle !== undefined &&
+          h.p.class("ev-sub").children(block.subtitle)
+      ),
+      renderBadges(h, block.badges)
+    )
+
+export const checklistItems = <M>(h: Html.H<M>, items: ReadonlyArray<string>) =>
+  items.map((item) =>
+    h.li.children(
+      h.label.children(h.input.attr("type", "checkbox"), h.span.children(item))
+    )
+  )
 
 export const renderCallout = <M>(
   h: Html.H<M>,
