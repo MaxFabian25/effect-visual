@@ -548,6 +548,13 @@ const readNumber = (code: string, start: number): number => {
   return i
 }
 
+/** A `>` inside a quoted attribute doesn't end the tag, unless the quote is never closed. */
+const tagEnd = (code: string, start: number): number => {
+  const tag = /<(?:"[^"]*"|'[^']*'|[^'">])*>/y
+  tag.lastIndex = start
+  return tag.test(code) ? tag.lastIndex - 1 : code.indexOf(">", start + 1)
+}
+
 const tokenizeHtml = (code: string): ReadonlyArray<SyntaxToken> => {
   const out: Array<SyntaxToken> = []
   let i = 0
@@ -560,7 +567,7 @@ const tokenizeHtml = (code: string): ReadonlyArray<SyntaxToken> => {
       continue
     }
     if (code[i] === "<") {
-      const close = code.indexOf(">", i + 1)
+      const close = tagEnd(code, i)
       if (close === -1) {
         pushToken(out, "plain", code.slice(i))
         break
@@ -673,9 +680,15 @@ export const tokenizeCode = (
   while (i < len) {
     const ch = code[i] ?? ""
     const next = code[i + 1] ?? ""
+    const prev = code[i - 1] ?? " "
 
-    // Comments
-    if (hasSlashComment && ch === "/" && next === "/") {
+    // Comments. SCSS counts as CSS here, where `//` also stands in an address.
+    if (
+      hasSlashComment &&
+      ch === "/" &&
+      next === "/" &&
+      (norm !== "css" || /\s/u.test(prev))
+    ) {
       const end = readLineComment(code, i)
       pushToken(out, "com", code.slice(i, end))
       i = end
@@ -687,7 +700,12 @@ export const tokenizeCode = (
       i = end
       continue
     }
-    if (hasHashComment && ch === "#") {
+    // In a shell, `$#`, `${#name}` and `a#b` hold no comment.
+    if (
+      hasHashComment &&
+      ch === "#" &&
+      ((norm !== "sh" && norm !== "bash") || /[\s;|&()]/u.test(prev))
+    ) {
       const end = readLineComment(code, i)
       pushToken(out, "com", code.slice(i, end))
       i = end
@@ -712,9 +730,14 @@ export const tokenizeCode = (
       i = end
       continue
     }
+    // In Rust, a single quote is a character such as 'a' or '\n', or starts a lifetime.
+    const isLifetime =
+      norm === "rs" &&
+      ch === "'" &&
+      !/^'(?:\\.[^']*|[^\\'])'/u.test(code.slice(i, i + 12))
     if (
       ch === '"' ||
-      (ch === "'" && norm !== "json") ||
+      (ch === "'" && norm !== "json" && !isLifetime) ||
       (ch === "`" &&
         (isJsLike || norm === "go" || norm === "sh" || norm === "bash"))
     ) {

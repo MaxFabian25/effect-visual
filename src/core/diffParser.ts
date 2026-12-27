@@ -70,8 +70,9 @@ interface RawEntry {
 }
 
 const HUNK_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+/** `import.meta` and `import("./a.js")` run in place, while Go's `import (` opens a list. A `use` ends in `;`, or opens a list. */
 const IMPORT_RE =
-  /^\s*(?:import\b|export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\b|from\s+[.\w]+\s+import\b|use\s+[\w:]+|extern\s+crate\b|#include\s*[<"]|(?:const|let|var)\s+[^=]+=\s*require\s*\()/
+  /^\s*(?:import\b(?!\s*(?:\.(?!\s*["`])|\(\s*\S))|export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\b|from\s+[.\w]+\s+import\b|use\s+(?:(?:function|const)\s+)?[\w:\\]+\*?(?:\s+as\s+\w+)?\s*[;{,]|extern\s+crate\b|#include\s*[<"]|(?:const|let|var)\s+[^=]+=\s*require\s*\()/
 
 const isImportLine = (text: string): boolean => IMPORT_RE.test(text)
 
