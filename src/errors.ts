@@ -4,8 +4,7 @@ export class SpecDecodeError extends Schema.TaggedError<
   SpecDecodeError,
   { readonly brand: unique symbol }
 >()("SpecDecodeError", {
-  message: Schema.String,
-  path: Schema.optional(Schema.String)
+  message: Schema.String
 }) {}
 
 export class CompileError extends Schema.TaggedError<

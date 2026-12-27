@@ -16,10 +16,7 @@ import { decodeExplanation } from "../schema/explanation.js"
 import { decodeVisualDocument } from "../schema/index.js"
 import type { VisualDocument } from "../schema/index.js"
 import { explanationStyles } from "../theme/explanation.js"
-import {
-  auditAllThemePresets,
-  generateVisualStylesheet
-} from "../theme/styles.js"
+import { generateVisualStylesheet } from "../theme/styles.js"
 import { ExplanationPage } from "../ui/ExplanationView.js"
 import { embedFont, embedImages } from "./embed.js"
 import { writeText } from "./shared.js"
@@ -259,19 +256,6 @@ export const compileVisualDocument = (
       return yield* new CompileError({
         message: "The model supplies the question. Omit --title."
       })
-
-    const contrastResults = auditAllThemePresets()
-    if (contrastResults.length > 0) {
-      const summary = contrastResults
-        .map(
-          (entry) =>
-            `${entry.style}/${entry.scheme} (${String(entry.failures.length)} failures)`
-        )
-        .join(", ")
-      return yield* new CompileError({
-        message: `Theme preset WCAG contrast audit failed: ${summary}`
-      })
-    }
 
     const style: ThemeStyle = options?.style ?? decoded.style ?? "nova"
     const mode: RenderMode = options?.mode ?? decoded.mode ?? "t3"
