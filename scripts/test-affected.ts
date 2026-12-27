@@ -47,6 +47,17 @@ const main = Effect.gen(function* () {
   const event = yield* Config.String("GITHUB_EVENT_NAME").pipe(
     Config.withDefault("pull_request")
   )
+  // `git diff` leaves out a file that Git doesn't track yet.
+  const [untracked = ""] = execFileSync(
+    "git",
+    ["ls-files", "--others", "--exclude-standard", "-z"],
+    { encoding: "utf8" }
+  ).split("\0")
+  if (untracked !== "") {
+    return yield* Console.log(
+      JSON.stringify({ everything: `${untracked} is new` })
+    )
+  }
   const names = new Set<string>([])
   const diff = execFileSync(
     "git",
