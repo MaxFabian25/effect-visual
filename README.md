@@ -4,9 +4,9 @@ Turn one JSON document into a visual explanation for T3 or a saved HTML file. Th
 
 ## Stack
 
-- **Runtime & bundler**: Bun 1.4.5
+- **Runtime & bundler**: Bun 1.5.0
 - **Core**: Effect 4
-- **UI & theme**: `effect/ui`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega`, `maia`, and spring motion)
+- **UI & theme**: `effect/ui`, `effect-ui-extra` (WCAG-audited OKLCH presets `nova`, `vega` and `maia`)
 - **Tooling**: TypeScript 7 (`strict`, `exactOptionalPropertyTypes`), `effect-config`, `effect-tsgo` (`tsc` + `oxlint --type-aware`), `bun fmt`, `effect-doctor`
 
 ## Explain a pull request
@@ -60,7 +60,7 @@ Use a `Figure` for an annotated cutaway, a sequence of pictures, a series of sna
 - A drawing has an `alt` description and one or more `paths`. Each `d` contains SVG path data in a 320-unit-wide view with the shared height (80 to 400 units). Keep the origin, scale and units the same across comparisons. Call out any magnification. Set `stroke` and `fill` to `ink`, `muted`, `accent`, `ok`, `warn`, `paper`, `tint` or `none`. Paths default to a 1.5-unit ink stroke and no fill. Set `width` between 0.5 and 12 and `dash: true` for dashed lines.
 - Place `labels` at `x` and baseline `y`, with `text` and an optional `anchor` of `start`, `middle` or `end`. Add `notes` with `x`, `y`, `label` and `text` for numbered markers tied to a visible list. Leave room for each marker's 10-unit radius.
 
-Run `check --browser` on both outputs. It checks mounted frames against the spec and tests visibility, clipping and label overlap. Read the page without touching any controls. Check the artwork, labels, assumptions, calculations and print preview yourself.
+Run `check --browser square.html`. It checks mounted frames against the spec and tests visibility, clipping and label overlap. Read the page without touching any controls. Check the artwork, labels, assumptions, calculations and print preview yourself.
 
 ## Show what changes the answer
 
@@ -238,7 +238,7 @@ Use whole units such as cents for exact budgets. When a value or its limit is fr
 bun run verify
 ```
 
-Runs `typecheck`, `lint`, `format:check`, the tests (`bun run test`), `effect-doctor --strict .`, and the planted-error lint gate (`bun run verify:faults`).
+Runs `check` (types and lint in one pass), `ratchet` (a change may not add code outside Effect), `format:check`, the tests (`bun run test`), `effect-doctor --strict .`, and the planted-error lint gate (`bun run verify:faults`).
 
 Each test run keeps its temporary files in one folder, `ev-run-…`. That folder and any browser that the run left open are gone a few seconds after the run ends, also when it fails or is stopped. Only a hard kill of all its processes at once leaves the folder. A stop in the first moment of a run can leave an empty one.
 

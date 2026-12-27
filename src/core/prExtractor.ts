@@ -85,7 +85,6 @@ export const unquoteGitPath = (raw: string, quoted?: boolean): string => {
         i += 4
         continue
       }
-      // C-style escapes
       switch (next) {
         case '"':
           bytes.push(0x22)
@@ -403,7 +402,6 @@ const extractFileImports = (
     const reDyn = /\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g
     const reClosingFrom = /^\s*\}\s*from\s+['"]([^'"]+)['"]/gm
     for (const re of [reFrom, reBare, reDyn, reClosingFrom]) {
-      re.lastIndex = 0
       let m: RegExpExecArray | null
       while ((m = re.exec(joined)) !== null) {
         const spec = m[1]
@@ -566,7 +564,6 @@ const extractFileImports = (
         continue
       }
       if (!inBlock && !trimmed.startsWith("import ")) continue
-      reImport.lastIndex = 0
       let m: RegExpExecArray | null
       while ((m = reImport.exec(line)) !== null) {
         const pkg = m[1]

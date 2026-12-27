@@ -468,11 +468,7 @@ const readQuoted = (code: string, start: number, quote: string): number => {
   let i = start + 1
   while (i < code.length) {
     const ch = code[i]
-    if (ch === "\\" && quote !== "`") {
-      i += 2
-      continue
-    }
-    if (ch === "\\" && quote === "`") {
+    if (ch === "\\") {
       i += 2
       continue
     }
@@ -574,7 +570,6 @@ const tokenizeHtml = (code: string): ReadonlyArray<SyntaxToken> => {
       }
       const tagBody = code.slice(i, close + 1)
       let j = 0
-      // Opening `<` or `</` or `<!`
       if (tagBody.startsWith("</") || tagBody.startsWith("<!")) {
         pushToken(out, "plain", tagBody.slice(0, 2))
         j = 2
@@ -582,7 +577,6 @@ const tokenizeHtml = (code: string): ReadonlyArray<SyntaxToken> => {
         pushToken(out, "plain", "<")
         j = 1
       }
-      // Tag name
       const nameStart = j
       while (j < tagBody.length && /[A-Za-z0-9:_-]/.test(tagBody[j] ?? "")) {
         j += 1
@@ -590,7 +584,6 @@ const tokenizeHtml = (code: string): ReadonlyArray<SyntaxToken> => {
       if (j > nameStart) {
         pushToken(out, "kw", tagBody.slice(nameStart, j))
       }
-      // Attributes inside tag
       while (j < tagBody.length) {
         const ch = tagBody[j] ?? ""
         if (ch === '"' || ch === "'") {
@@ -682,7 +675,7 @@ export const tokenizeCode = (
     const next = code[i + 1] ?? ""
     const prev = code[i - 1] ?? " "
 
-    // Comments. SCSS counts as CSS here, where `//` also stands in an address.
+    // SCSS counts as CSS here, where `//` also stands in an address.
     if (
       hasSlashComment &&
       ch === "/" &&
@@ -718,7 +711,6 @@ export const tokenizeCode = (
       continue
     }
 
-    // Strings
     if (
       norm === "py" &&
       (ch === '"' || ch === "'") &&
@@ -747,7 +739,6 @@ export const tokenizeCode = (
       continue
     }
 
-    // Numbers
     if (isDigit(ch)) {
       const end = readNumber(code, i)
       pushToken(out, "num", code.slice(i, end))
@@ -755,7 +746,6 @@ export const tokenizeCode = (
       continue
     }
 
-    // CSS @rules
     if (norm === "css" && ch === "@" && isIdentStart(next)) {
       let j = i + 1
       while (j < len && /[a-zA-Z0-9_-]/.test(code[j] ?? "")) j += 1
@@ -765,7 +755,6 @@ export const tokenizeCode = (
       continue
     }
 
-    // Identifiers / keywords / types
     if (isIdentStart(ch)) {
       let j = i + 1
       while (j < len && isIdentChar(code[j] ?? "")) j += 1

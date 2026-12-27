@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { mkdir, readdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir } from "node:fs/promises"
 import * as path from "node:path"
 import { Clock, Console, Effect, Schema } from "effect"
 import { compileVisualDocument, compileVisualFile } from "../compiler/build.js"
 import type { CompileOptions } from "../compiler/build.js"
 import { checkHtmlFile, checkStaticHtml } from "../compiler/check.js"
 import { fetchGithubPr, fetchLocalBranch } from "../compiler/prLoader.js"
+import { writeText } from "../compiler/shared.js"
 import { describeAllowance } from "../core/explanation.js"
 import { explanationStarter, workbenchDocument } from "../core/pullRequest.js"
 import { CheckFailureError, CliUsageError, CompileError } from "../errors.js"
@@ -314,19 +315,9 @@ const writeSpec = (
   specPath: string,
   spec: unknown
 ): Effect.Effect<void, CompileError> =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      await mkdir(path.dirname(path.resolve(specPath)), { recursive: true })
-      await writeFile(specPath, `${JSON.stringify(spec, null, 2)}\n`, {
-        encoding: "utf8",
-        signal
-      })
-    },
-    catch: (error) =>
-      new CompileError({
-        message: `Failed to write ${specPath}: ${error instanceof Error ? error.message : String(error)}`
-      })
-  })
+  Effect.suspend(() =>
+    writeText(specPath, `${JSON.stringify(spec, null, 2)}\n`)
+  )
 
 const runPrCmd = (
   args: ReadonlyArray<string>
@@ -426,30 +417,13 @@ const runPrCmd = (
     yield* Console.log(`Wrote PR spec to ${outSpec}`)
 
     if (compileOut !== undefined) {
-      const options: CompileOptions = {
-        ...(style !== undefined ? { style } : {}),
-        ...(mode !== undefined ? { mode } : {})
-      }
-      const compiled = yield* compileVisualDocument(enrichedDoc, options)
-      const htmlPath = compileOut
-      yield* Effect.tryPromise({
-        try: async (signal) => {
-          await mkdir(path.dirname(path.resolve(htmlPath)), { recursive: true })
-          await writeFile(htmlPath, compiled.html, {
-            encoding: "utf8",
-            signal
-          })
-        },
-        catch: (error) =>
-          new CompileError({
-            message: `Failed to write ${htmlPath}: ${error instanceof Error ? error.message : String(error)}`
-          })
-      })
+      const compiled = yield* compileVisualDocument(enrichedDoc)
+      yield* writeText(compileOut, compiled.html)
       for (const warning of compiled.warnings) {
         yield* Console.error(`Warning: ${warning}`)
       }
       yield* Console.log(
-        `Compiled ${htmlPath} (${String(compiled.bytes)} bytes)`
+        `Compiled ${compileOut} (${String(compiled.bytes)} bytes)`
       )
     }
 
