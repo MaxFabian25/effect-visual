@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -906,11 +906,7 @@ const PIXEL = Buffer.from(
 
 const inFolder = async (use: (dir: string) => Promise<void>) => {
   const dir = await mkdtemp(join(tmpdir(), "ev-explanation-"))
-  try {
-    await use(dir)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  await use(dir)
 }
 
 describe("images", () => {

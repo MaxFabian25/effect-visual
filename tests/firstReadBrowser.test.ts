@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -11,6 +11,12 @@ import {
   PrWorkbenchBlockSchema,
   StepperBlockSchema
 } from "../src/schema/index.js"
+
+const check = async (html: string) => {
+  const file = join(await mkdtemp(join(tmpdir(), "ev-read-")), "page.html")
+  await writeFile(file, html)
+  return Effect.runPromise(checkHtmlFile(file, { browser: true }))
+}
 
 test.skipIf(Bun.which("agent-browser") === null)(
   "the first read includes every frame, annotation and step, even below the fold",
@@ -81,15 +87,10 @@ test.skipIf(Bun.which("agent-browser") === null)(
         ]
       })
     )
-    const dir = await mkdtemp(join(tmpdir(), "ev-read-"))
-    const file = join(dir, "water.html")
-    const audit = async (change: string) => {
-      await writeFile(file, html.replace("</body>", change + "</body>"))
-      return Effect.runPromise(checkHtmlFile(file, { browser: true }))
-    }
-    try {
-      expect(await audit("")).toEqual([])
-      const hidden = await audit(`<style>
+    const audit = (change: string) =>
+      check(html.replace("</body>", change + "</body>"))
+    expect(await audit("")).toEqual([])
+    const hidden = await audit(`<style>
         .ev-panel + .ev-panel { margin-top: 1200px; }
         @media (max-width: 400px) {
           [data-ev-frame] svg text:first-of-type { visibility: hidden; }
@@ -97,18 +98,18 @@ test.skipIf(Bun.which("agent-browser") === null)(
           .ev-panel:nth-of-type(2) [data-ev-first-read] { display: none; }
         }
       </style>`)
-      for (const text of [
-        "1 litre",
-        "The tank is full.",
-        "One litre overflows."
-      ]) {
-        expect(
-          hidden.filter((issue) => issue.includes(text)),
-          hidden.join("\n")
-        ).toHaveLength(2)
-      }
-      expect(hidden.filter((issue) => !issue.includes("390px"))).toEqual([])
-      const nested = await audit(`<style>
+    for (const text of [
+      "1 litre",
+      "The tank is full.",
+      "One litre overflows."
+    ]) {
+      expect(
+        hidden.filter((issue) => issue.includes(text)),
+        hidden.join("\n")
+      ).toHaveLength(2)
+    }
+    expect(hidden.filter((issue) => !issue.includes("390px"))).toEqual([])
+    const nested = await audit(`<style>
         @media (max-width: 400px) {
           .ev-read-steps code, .ev-finding { display: none; }
           .ev-intro h1 { max-height: 8px; overflow: hidden; }
@@ -116,19 +117,19 @@ test.skipIf(Bun.which("agent-browser") === null)(
           .ev-frames li::marker { content: ''; }
         }
       </style>`)
-      for (const text of [
-        "total = 1 + 2",
-        "The level stays at two litres.",
-        "The tank can hold one more litre.",
-        "Where does the extra water go?",
-        "note number"
-      ]) {
-        expect(
-          nested.filter((issue) => issue.includes(text)),
-          nested.join("\n")
-        ).toHaveLength(2)
-      }
-      const lost = await audit(`<script>
+    for (const text of [
+      "total = 1 + 2",
+      "The level stays at two litres.",
+      "The tank can hold one more litre.",
+      "Where does the extra water go?",
+      "note number"
+    ]) {
+      expect(
+        nested.filter((issue) => issue.includes(text)),
+        nested.join("\n")
+      ).toHaveLength(2)
+    }
+    const lost = await audit(`<script>
         new MutationObserver(() => {
           document.querySelectorAll('[data-ev-frame] svg path').forEach(path => path.remove())
           document.querySelector('[data-ev-frame]:nth-child(2)')?.remove()
@@ -136,14 +137,11 @@ test.skipIf(Bun.which("agent-browser") === null)(
           document.querySelector('.ev-read-steps code')?.remove()
         }).observe(document.body, { childList: true, subtree: true })
       </script>`)
-      for (const text of ["Before", "After", "Spill", "total = 1 + 2"]) {
-        expect(
-          lost.filter((issue) => issue.includes(text)),
-          lost.join("\n")
-        ).toHaveLength(4)
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true })
+    for (const text of ["Before", "After", "Spill", "total = 1 + 2"]) {
+      expect(
+        lost.filter((issue) => issue.includes(text)),
+        lost.join("\n")
+      ).toHaveLength(4)
     }
   },
   90_000
@@ -173,15 +171,10 @@ test.skipIf(Bun.which("agent-browser") === null)(
         ]
       })
     )
-    const dir = await mkdtemp(join(tmpdir(), "ev-compare-"))
-    const file = join(dir, "depot.html")
-    const audit = async (change: string) => {
-      await writeFile(file, html.replace("</body>", change + "</body>"))
-      return Effect.runPromise(checkHtmlFile(file, { browser: true }))
-    }
-    try {
-      expect(await audit("")).toEqual([])
-      const hidden = await audit(`<style>
+    const audit = (change: string) =>
+      check(html.replace("</body>", change + "</body>"))
+    expect(await audit("")).toEqual([])
+    const hidden = await audit(`<style>
         @media (max-width: 400px) {
           .ev-compare td .ev-sub { display: none; }
           .ev-compare td::before { content: none; }
@@ -191,32 +184,27 @@ test.skipIf(Bun.which("agent-browser") === null)(
           .ev-compare .ev-title { color: transparent; }
         }
       </style>`)
-      for (const width of [390, 728]) {
-        const issues = hidden.filter((issue) => issue.includes(width + "px"))
-        for (const label of ['"1 Dec"', '"11 Dec"', '"Delta"']) {
-          expect(
-            issues.filter((issue) => issue.includes(label)),
-            hidden.join("\n")
-          ).toHaveLength(2)
-        }
-        expect(issues.filter((issue) => issue.includes("+12.5%"))).toHaveLength(
-          width === 390 ? 2 : 0
-        )
+    for (const width of [390, 728]) {
+      const issues = hidden.filter((issue) => issue.includes(width + "px"))
+      for (const label of ['"1 Dec"', '"11 Dec"', '"Delta"']) {
+        expect(
+          issues.filter((issue) => issue.includes(label)),
+          hidden.join("\n")
+        ).toHaveLength(2)
       }
-      expect(
-        hidden.filter((issue) =>
-          issue.includes('transparent text "East depot"')
-        )
-      ).toHaveLength(2)
-      const lost = await audit(`<script>
+      expect(issues.filter((issue) => issue.includes("+12.5%"))).toHaveLength(
+        width === 390 ? 2 : 0
+      )
+    }
+    expect(
+      hidden.filter((issue) => issue.includes('transparent text "East depot"'))
+    ).toHaveLength(2)
+    const lost = await audit(`<script>
         new MutationObserver(() => {
           document.querySelector('.ev-compare td .ev-sub')?.remove()
         }).observe(document.body, { childList: true, subtree: true })
       </script>`)
-      expect(lost.filter((issue) => issue.includes("On time"))).toHaveLength(4)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    expect(lost.filter((issue) => issue.includes("On time"))).toHaveLength(4)
   },
   90_000
 )
@@ -245,24 +233,11 @@ test.skipIf(Bun.which("agent-browser") === null)(
         ]
       })
     )
-    const dir = await mkdtemp(join(tmpdir(), "ev-imports-"))
-    const file = join(dir, "imports.html")
-    try {
-      await writeFile(file, html)
-      expect(
-        await Effect.runPromise(checkHtmlFile(file, { browser: true }))
-      ).toEqual([])
-      await writeFile(
-        file,
-        html.replace("</style>", ".ev-fit svg { min-width: 460px; }</style>")
-      )
-      const overflow = await Effect.runPromise(
-        checkHtmlFile(file, { browser: true })
-      )
-      expect(overflow.join("\n")).toContain("dependency graph")
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    expect(await check(html)).toEqual([])
+    const overflow = await check(
+      html.replace("</style>", ".ev-fit svg { min-width: 460px; }</style>")
+    )
+    expect(overflow.join("\n")).toContain("dependency graph")
   },
   60_000
 )

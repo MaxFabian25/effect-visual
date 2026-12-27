@@ -42,23 +42,18 @@ describe("diffParser", () => {
     expect(folded[0]?.count).toBe(1)
     expect(folded[1]?.count).toBe(1)
 
-    const commentedImport = parsed.rows.find(
-      (r) => isLine(r) && r.text === "import { b } from './b.js'"
+    const lines = parsed.rows.filter(isLine)
+    const commentedImport = lines.find(
+      (r) => r.text === "import { b } from './b.js'"
     )
-    expect(commentedImport !== undefined && isLine(commentedImport)).toBe(true)
-    if (commentedImport !== undefined && isLine(commentedImport)) {
-      expect(commentedImport.newLine).toBe(2)
-      expect(commentedImport.comments).toHaveLength(1)
-    }
+    expect(commentedImport?.newLine).toBe(2)
+    expect(commentedImport?.comments).toHaveLength(1)
 
-    const line4Add = parsed.rows.find(
-      (r) => isLine(r) && r.kind === "add" && r.text === "const x = 2"
+    const line4Add = lines.find(
+      (r) => r.kind === "add" && r.text === "const x = 2"
     )
-    expect(line4Add !== undefined && isLine(line4Add)).toBe(true)
-    if (line4Add !== undefined && isLine(line4Add)) {
-      expect(line4Add.newLine).toBe(4)
-      expect(line4Add.comments?.[0]?.text).toBe("Check value change")
-    }
+    expect(line4Add?.newLine).toBe(4)
+    expect(line4Add?.comments?.[0]?.text).toBe("Check value change")
   })
 
   test("hides imports, and keeps what only looks like one", () => {
@@ -182,11 +177,9 @@ describe("diffParser", () => {
     const parsed = parseDiff(patch)
     const lines = parsed.rows.filter(isLine)
 
-    // Trivial brace-only lines must NOT be marked moved
     const firstDelBrace = lines.find((r) => r.kind === "del" && r.oldLine === 1)
     expect(firstDelBrace?.moved).toBeUndefined()
 
-    // Real 3+ line moved function lines MUST be marked moved
     const movedDel = lines.find(
       (r) =>
         r.kind === "del" &&

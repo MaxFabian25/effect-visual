@@ -10,7 +10,11 @@ const until = async (done: () => boolean) => {
 }
 
 /** Runs a test that makes a folder and then does `last`. */
-const leavesNothing = async (last: string, ending: string) => {
+const leavesNothing = async (
+  last: string,
+  ending: string,
+  cwd = join(import.meta.dir, "..")
+) => {
   const dir = await mkdtemp(join(tmpdir(), "ev-endings-"))
   const system = join(dir, "system")
   await mkdir(system)
@@ -31,13 +35,14 @@ const leavesNothing = async (last: string, ending: string) => {
        ${last}
      }, 30_000)`
   )
-  // The run starts here, so that this repository's own bunfig.toml applies to it.
+  // The run starts in `cwd`, so that the matching bunfig.toml applies to it.
   const run = Bun.spawnSync([process.execPath, "test", file], {
-    cwd: join(import.meta.dir, ".."),
+    cwd,
     env: { ...process.env, TMPDIR: system }
   })
   expect(String(run.exitCode ?? run.signalCode)).toBe(ending)
   const folder = dirname(await Bun.file(made).text())
+  expect(folder).not.toBe(system)
   expect(folder).toStartWith("/tmp/ev-run-")
 
   await until(() => !existsSync(folder))
@@ -63,6 +68,12 @@ const KILL = "process.kill(process.pid, 'SIGKILL')"
 test(
   "a test run that passes leaves no temporary folder",
   () => leavesNothing("", "0"),
+  60_000
+)
+
+test(
+  "a test run started inside tests/ leaves no temporary folder",
+  () => leavesNothing("", "0", import.meta.dir),
   60_000
 )
 
