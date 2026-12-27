@@ -192,6 +192,37 @@ test("a request starts from the trace origin and touching endpoints do not overl
   }).pipe(Effect.scoped, Effect.runSync)
 })
 
+test("a zero-length request overlaps at its timestamp when strictly inside or simultaneous, not at touching endpoints", () => {
+  const block = RequestsBlockSchema.make({
+    title: "Instant events",
+    ariaLabel: "Zero-length request timing",
+    unit: "ms",
+    requests: [
+      { label: "Start", start: 0, end: 0 },
+      { label: "Long", start: 0, end: 10 },
+      { label: "Ping", start: 5, end: 5 },
+      { label: "Echo", start: 5, end: 5 },
+      { label: "End", start: 10, end: 10 }
+    ]
+  })
+  Effect.gen(function* () {
+    const scene = yield* HtmlScene.make(RequestsView, { block })
+    scene
+      .click(HtmlLocator.role("button", { name: /Ping/ }))
+      .expect(Locator.text("Ping overlapped with Long at 5 ms · Echo at 5 ms."))
+      .toExist()
+      .click(HtmlLocator.role("button", { name: /Long/ }))
+      .expect(Locator.text("Long overlapped with Ping at 5 ms · Echo at 5 ms."))
+      .toExist()
+      .click(HtmlLocator.role("button", { name: /Start/ }))
+      .expect(Locator.text("Start had no overlap."))
+      .toExist()
+      .click(HtmlLocator.role("button", { name: /End/ }))
+      .expect(Locator.text("End had no overlap."))
+      .toExist()
+  }).pipe(Effect.scoped, Effect.runSync)
+})
+
 test("selecting a bar in either chart updates its peer and the handoff, then Reset restores the initial ID", () =>
   Effect.gen(function* () {
     const page = yield* HtmlPlay.make(LinkedView, { block: linked })

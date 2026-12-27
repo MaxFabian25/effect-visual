@@ -14,10 +14,17 @@ const concurrent = ({ requests, unit }: RequestsBlock, index: number) => {
   const current = requests[index]
   if (!current) return ""
   const overlaps = requests.flatMap(({ label, start, end }, i) => {
+    if (i === index) return []
     const from = Math.max(start, current.start)
     const to = Math.min(end, current.end)
-    return i !== index && from < to
-      ? [`${label} for ${formatMeasurement(difference(to, from), unit)}`]
+    if (from < to)
+      return [`${label} for ${formatMeasurement(difference(to, from), unit)}`]
+    const inside =
+      (start < from && from < end) ||
+      (current.start < from && from < current.end) ||
+      (start === end && current.start === current.end)
+    return from === to && inside
+      ? [`${label} at ${formatMeasurement(from, unit)}`]
       : []
   })
   return overlaps.length === 0
