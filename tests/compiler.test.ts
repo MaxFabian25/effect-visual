@@ -3,6 +3,8 @@ import { mkdtemp, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
+import { VISUAL_PRESETS } from "effect-ui-extra/presets"
+import { auditThemeContrast, themeContrastPairs } from "effect-ui-extra/theme"
 import { runCli } from "../src/cli/index.js"
 import {
   compileVisualDocument,
@@ -16,6 +18,7 @@ import {
 import { computeGraphLayout } from "../src/core/graphLayout.js"
 import { parsePrRef } from "../src/compiler/prLoader.js"
 import { PanelBlockSchema } from "../src/schema/blocks.js"
+import { ThemeStyleSchema } from "../src/schema/common.js"
 
 const BASE_VALID_HTML = (
   bodyInner: string,
@@ -394,5 +397,16 @@ describe("compileVisualDocument end-to-end", () => {
     expect(joined).toContain("<svg>")
     expect(joined).toContain("onclick")
     expect(joined).toContain("Accessible name")
+  })
+
+  test("every theme preset passes WCAG contrast in light and dark mode", () => {
+    for (const style of ThemeStyleSchema.literals) {
+      const preset = VISUAL_PRESETS[style]
+      for (const scheme of ["light", "dark"] as const) {
+        expect(auditThemeContrast(themeContrastPairs(preset[scheme]))).toEqual(
+          []
+        )
+      }
+    }
   })
 })
