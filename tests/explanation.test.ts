@@ -816,9 +816,10 @@ describe("page", () => {
     expect(html).not.toContain("<a ")
   })
 
-  test("t3 mode is marked on the body", async () => {
+  test("t3 mode leaves the background to the host", async () => {
     const { html } = await compile(page(steps(1)), { mode: "t3" })
     expect(html).toContain('<body data-mode="t3">')
+    expect(checkStaticHtml(html)).toEqual([])
   })
 
   test("a script or a handler that is added later fails the static check", async () => {
