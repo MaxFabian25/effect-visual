@@ -11,6 +11,7 @@ describe("prExtractor", () => {
     expect(unquoteGitPath('"\\303\\251.py"')).toBe("é.py")
     expect(unquoteGitPath('"q\\"x.py"')).toBe('q"x.py')
     expect(unquoteGitPath("plain/path.ts")).toBe("plain/path.ts")
+    expect(unquoteGitPath('"')).toBe('"')
   })
 
   test("parseUnifiedDiffByFile handles quoted UTF-8, escaped quotes, paths with ' b/', pure renames, and SQL --- deletions", () => {

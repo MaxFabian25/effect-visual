@@ -405,10 +405,10 @@ export const computeGraphLayout = (
       const startY = PAD + (contentHeight - layerHeight) / 2
       const x = PAD + r * (NODE_W + H_COL_GAP)
 
-      for (let i = 0; i < layer.length; i += 1) {
-        const node = layer[i]
+      for (let order = 0; order < layer.length; order += 1) {
+        const node = layer[order]
         if (node === undefined) continue
-        const y = startY + i * (NODE_H + H_ROW_GAP)
+        const y = startY + order * (NODE_H + H_ROW_GAP)
         const pNode: PositionedGraphNode = {
           node,
           id: node.id,
