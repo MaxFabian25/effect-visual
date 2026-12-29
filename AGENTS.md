@@ -12,3 +12,7 @@ Run the full verification gate before finishing:
 ```bash
 bun run verify
 ```
+
+## Goal
+
+[GOALS.md](GOALS.md) says what success is for this project. Read it before you choose between two ways or propose new work.
