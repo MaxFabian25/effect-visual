@@ -272,6 +272,20 @@ describe("How a waterfall ends", () => {
       "Only a waterfall has an ending"
     )
   })
+
+  test("an ending without an opening balance is refused", () => {
+    const empty = { categories: [], values: [] }
+    for (const make of [document, trial]) {
+      expect(refusal(make({ ...empty, ending: { value: 10 } }))).toContain(
+        "needs an opening balance"
+      )
+      expect(refusal(make(empty))).toBe("accepted")
+      const opening = { categories: ["Opening"], values: [10] }
+      expect(refusal(make({ ...opening, ending: { value: 10 } }))).toBe(
+        "accepted"
+      )
+    }
+  })
 })
 
 describe("A waterfall that follows controls", () => {
@@ -363,10 +377,21 @@ describe("Compiling a waterfall", () => {
     async () => {
       const dir = await mkdtemp(join(tmpdir(), "ev-waterfall-"))
       const file = join(dir, "cash.html")
-      const { html } = await compile(
-        document({ ...cash, ending: { label: "Closing", value: 127 } })
-      )
-      const audit = async (change: string) => {
+      const page = async (values: ReadonlyArray<number>) =>
+        (
+          await compile(
+            document({
+              categories: cash.categories.slice(0, values.length),
+              values,
+              ending: {
+                label: "Closing",
+                value: values.reduce((total, value) => total + value, 0)
+              }
+            })
+          )
+        ).html
+      const cashPage = await page(cash.values)
+      const audit = async (change: string, html = cashPage) => {
         await writeFile(
           file,
           html.replace(
@@ -399,7 +424,34 @@ describe("Compiling a waterfall", () => {
           )
         ).join("\n")
       ).toContain("the ending is not the sum of the steps")
+
+      const set = (attribute: string, value: string) =>
+        `${ending}?.querySelector('rect')?.setAttribute('${attribute}', '${value}')`
+      const taller = `const bar = ${ending}?.querySelector('rect')
+        if (bar && !bar.dataset.taller) {
+          bar.dataset.taller = 'yes'
+          bar.setAttribute('y', Number(bar.getAttribute('y')) - 9)
+          bar.setAttribute('height', Number(bar.getAttribute('height')) + 9)
+        }`
+      const fromZero = await page([0, 10])
+      const belowZero = await page([50, -80])
+      for (const html of [
+        fromZero,
+        belowZero,
+        await page([5, -5]),
+        await page([0, 0])
+      ])
+        expect(await audit("", html)).toEqual([])
+      for (const [change, html] of [
+        [set("height", "1"), fromZero],
+        [set("y", "0"), fromZero],
+        [taller, fromZero],
+        [set("y", "0"), belowZero]
+      ] as const)
+        expect((await audit(change, html)).join("\n")).toContain(
+          "the ending is not drawn from zero to its value"
+        )
     },
-    90_000
+    180_000
   )
 })

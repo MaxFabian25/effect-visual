@@ -204,6 +204,9 @@ const chartData = Schema.makeFilter<typeof linkedChart.Type>(
     ) {
       return "A waterfall needs one series with a value at every step"
     }
+    if (ending !== undefined && categories.length === 0) {
+      return "A waterfall with an ending needs an opening balance as its first value"
+    }
     if (xScale === "time") {
       if (
         chartType !== "line" &&

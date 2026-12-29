@@ -679,8 +679,20 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
       const size = Math.max(...shown.map(Math.abs));
       if (shown.length !== steps + 1 || !(Math.abs(shown[steps] - total) <= size * 1e-9))
         report('the ending is not the sum of the steps');
-      const height = idx => Number(rows[idx]?.querySelector('rect')?.getAttribute('height') ?? 0);
-      if (!(Math.abs(height(steps) * Math.abs(shown[0]) - height(0) * Math.abs(shown[steps])) <= size * 0.5))
+      const mark = idx => {
+        const el = rows[idx]?.querySelector('rect, line[data-zero]');
+        const top = Number(el?.getAttribute('y') ?? el?.getAttribute('y1') ?? NaN);
+        return { top, bottom: top + Number(el?.getAttribute('height') ?? 0) };
+      };
+      // The largest step gives the scale, because the opening can be zero.
+      const largest = shown.slice(0, steps).reduce((best, value, idx) => Math.abs(value) > Math.abs(shown[best]) ? idx : best, 0);
+      const before = shown.slice(0, largest).reduce((sum, value) => sum + value, 0);
+      const lowest = Math.min(before, before + shown[largest]);
+      const step = mark(largest);
+      const scale = (step.bottom - step.top) / Math.abs(shown[largest]) || 0;
+      const y = value => step.bottom - (value - lowest) * scale;
+      const end = mark(steps);
+      if (!(Math.abs(end.top - y(Math.max(0, shown[steps]))) <= 0.5 && Math.abs(end.bottom - y(Math.min(0, shown[steps]))) <= 0.5))
         report('the ending is not drawn from zero to its value');
     }
     if (block.xScale === 'time' && positions.size >= 2) {
