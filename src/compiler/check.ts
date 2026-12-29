@@ -618,7 +618,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     const options = chart.querySelectorAll('select option:not([value="-1"])');
     const table = chart.parentElement.querySelectorAll('.ev-table tbody tr');
     const positions = new Map();
-    for (const [idx, label] of block.categories.entries()) {
+    const steps = block.categories.length;
+    const ends = block.chartType === 'waterfall' && steps > 0;
+    const labels = ends ? [...block.categories, block.ending?.label ?? 'End'] : block.categories;
+    for (const [idx, label] of labels.entries()) {
       const row = rows[idx];
       const text = points ? options[idx] : horizontal
         ? row?.querySelector('.ev-category') : row?.querySelector(':scope > text:last-child');
@@ -656,7 +659,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
             report('missing reference for "' + label + '" in "' + s.name + '"');
         }
       } else {
-        if (row.querySelectorAll('rect, line[data-zero]').length !== series.filter(s => s.values[idx] != null).length)
+        if (row.querySelectorAll('rect, line[data-zero]').length !== (idx === steps ? 1 : series.filter(s => s.values[idx] != null).length))
           report('missing mark for "' + label + '"');
         if (directLabels) {
           const labels = row.querySelectorAll(':scope > g > text');
@@ -669,6 +672,16 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
           }
         }
       }
+    }
+    if (ends) {
+      const shown = Array.from(table, tr => Number(tr.querySelector('td')?.dataset.value));
+      const total = shown.slice(0, steps).reduce((sum, value) => sum + value, 0);
+      const size = Math.max(...shown.map(Math.abs));
+      if (shown.length !== steps + 1 || !(Math.abs(shown[steps] - total) <= size * 1e-9))
+        report('the ending is not the sum of the steps');
+      const height = idx => Number(rows[idx]?.querySelector('rect')?.getAttribute('height') ?? 0);
+      if (!(Math.abs(height(steps) * Math.abs(shown[0]) - height(0) * Math.abs(shown[steps])) <= size * 0.5))
+        report('the ending is not drawn from zero to its value');
     }
     if (block.xScale === 'time' && positions.size >= 2) {
       const samples = Array.from(positions, ([idx, x]) => ({ time: Date.parse(block.categories[idx]), x }));

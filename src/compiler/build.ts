@@ -8,10 +8,13 @@ import {
   overAllowance,
   plainText
 } from "../core/explanation.js"
+import { calculate, chartSeries, startValues } from "../core/decision.js"
 import { withoutRoom } from "../core/explanationFigures.js"
+import { balance } from "../core/waterfall.js"
 import { CompileError, SpecDecodeError } from "../errors.js"
 import { illustrate, ModelInputSchema } from "../models/index.js"
 import type { RenderMode, ThemeStyle } from "../schema/common.js"
+import type { VisualBlock } from "../schema/blocks.js"
 import { decodeExplanation } from "../schema/explanation.js"
 import { decodeVisualDocument } from "../schema/index.js"
 import type { VisualDocument } from "../schema/index.js"
@@ -159,6 +162,30 @@ const t3SizeWarnings = (
       ]
     : []
 
+/** Without a stated ending there is nothing to check the values against, so the author reads what they add up to. */
+const uncheckedEndings = (
+  blocks: ReadonlyArray<VisualBlock>
+): ReadonlyArray<string> =>
+  blocks.flatMap((block) => {
+    const chart = Predicate.isTagged(block, "Playground")
+      ? block.chart && {
+          ...block.chart,
+          series: chartSeries(
+            block.chart,
+            calculate(block, startValues(block)).scope
+          )
+        }
+      : Predicate.isTagged(block, "Chart")
+        ? block
+        : undefined
+    const values = chart?.series[0]?.values
+    return chart?.chartType === "waterfall" && !chart.ending && values?.length
+      ? [
+          `The waterfall "${chart.ariaLabel}" ends at ${String(balance(values))}, the sum of its values. Compare that with your source, and state the balance there as "ending": { "value": ... } to have it checked.`
+        ]
+      : []
+  })
+
 const compileExplanation = Effect.fnUntraced(function* (
   input: unknown,
   options: CompileOptions = {}
@@ -303,11 +330,14 @@ export const compileVisualDocument = (
 
     const bytes = Buffer.byteLength(html, "utf8")
     const bundleBytes = Buffer.byteLength(safeBundle, "utf8")
-    const warnings = t3SizeWarnings(
-      mode,
-      bytes,
-      "Consider --mode standalone or collapsing mechanical diffs."
-    )
+    const warnings = [
+      ...uncheckedEndings(doc.blocks),
+      ...t3SizeWarnings(
+        mode,
+        bytes,
+        "Consider --mode standalone or collapsing mechanical diffs."
+      )
+    ]
 
     return {
       html,

@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { SERIES_COLORS } from "./common.js"
 
 const text = Schema.String.check(Schema.isPattern(/\S/u))
 const positive = Schema.Finite.check(Schema.isGreaterThan(0))
@@ -38,6 +39,8 @@ export const FlowBlockSchema = Schema.TaggedStruct("Flow", {
         sources.set(from, targets)
         total += value
       }
+      if (sources.size > SERIES_COLORS)
+        return `A flow has ${String(SERIES_COLORS)} colours, one for each source, and this one has ${String(sources.size)} sources. Add the smallest up as "Other".`
       return Number.isFinite(total) || "The flow total must be finite."
     })
   )

@@ -5,8 +5,14 @@ import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
 import { evalExpr, withoutNoise } from "../core/expr.js"
-import { calculate, decide } from "../core/decision.js"
+import {
+  calculate,
+  chartSeries,
+  decide,
+  startValues
+} from "../core/decision.js"
 import type { Inputs } from "../core/decision.js"
+import { balance } from "../core/waterfall.js"
 import { ChartBlockSchema, PlaygroundBlockSchema } from "../schema/blocks.js"
 import type {
   ChartBlock,
@@ -28,7 +34,6 @@ const PlaygroundValueSchema = Schema.Union([
   Schema.Boolean,
   Schema.String
 ])
-type PlaygroundValue = typeof PlaygroundValueSchema.Type
 
 const PlaygroundPropsSchema = Schema.Struct({
   block: PlaygroundBlockSchema
@@ -50,22 +55,6 @@ const PlaygroundMessage = UiSchema.TaggedEnum({
   ApplyPreset: { index: Schema.Finite },
   Reset: {}
 })
-
-const buildInitialValues = (
-  block: PlaygroundBlock
-): Record<string, PlaygroundValue> => {
-  const out: Record<string, PlaygroundValue> = {}
-  for (const ctrl of block.controls) {
-    out[ctrl.id] = Match.value(ctrl).pipe(
-      Match.tagsExhaustive({
-        Range: (c) => c.value,
-        Toggle: (c) => c.value,
-        Select: (c) => c.value ?? c.options[0]?.value ?? ""
-      })
-    )
-  }
-  return out
-}
 
 const formatOutput = (
   output: PlaygroundOutput,
@@ -150,7 +139,7 @@ const PlaygroundDef = Html.component({
 
 export const PlaygroundView = PlaygroundDef.make({
   init: ($) => ({
-    values: buildInitialValues($.props.block),
+    values: startValues($.props.block),
     selected: null,
     resets: 0
   }),
@@ -180,7 +169,7 @@ export const PlaygroundView = PlaygroundDef.make({
     },
     Reset: ($) =>
       $.evolve({
-        values: buildInitialValues($.props.block),
+        values: startValues($.props.block),
         selected: null,
         resets: (count) => count + 1
       })
@@ -224,8 +213,15 @@ export const PlaygroundView = PlaygroundDef.make({
       ...chart.referenceLine,
       value: withoutNoise(evalExpr(chart.referenceLine.value, evalScope))
     }
+    const series = chart && chartSeries(chart, evalScope)
+    // The schema checked the ending at the starting inputs. From there it follows the controls.
+    const ending =
+      chart?.chartType === "waterfall" && series?.[0]?.values.length
+        ? { ...chart.ending, value: balance(series[0].values) }
+        : undefined
     const linkedChartBlock: ChartBlock | undefined =
       chart &&
+      series &&
       Option.getOrUndefined(
         ChartBlockSchema.makeOption({
           title: chart.ariaLabel,
@@ -233,14 +229,8 @@ export const PlaygroundView = PlaygroundDef.make({
           chartType: chart.chartType,
           xScale: chart.xScale,
           categories: chart.categories,
-          series: chart.series.map(({ name, values }) => ({
-            name,
-            values: values.map((value) =>
-              typeof value === "string"
-                ? withoutNoise(evalExpr(value, evalScope))
-                : value
-            )
-          })),
+          series,
+          ending,
           unit: chart.unit,
           referenceLine
         })

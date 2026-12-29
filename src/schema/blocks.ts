@@ -2,6 +2,8 @@ import { BigDecimal, DateTime, Option } from "effect"
 import * as Schema from "effect/Schema"
 import * as Match from "effect/Match"
 import * as Predicate from "effect/Predicate"
+import { calculate, chartSeries, startValues } from "../core/decision.js"
+import { endingIssue } from "../core/waterfall.js"
 import {
   ConnectedBlockSchema,
   LinkedBlockSchema,
@@ -21,6 +23,7 @@ import {
   CalloutSchema,
   FileCategorySchema,
   FileStatusSchema,
+  SERIES_COLORS,
   ToneSchema
 } from "./common.js"
 
@@ -145,12 +148,22 @@ export const ChartReferenceLineSchema = Schema.Struct({
 })
 export type ChartReferenceLine = typeof ChartReferenceLineSchema.Type
 
+export const ChartEndingSchema = Schema.Struct({
+  value: Schema.Finite,
+  label: Schema.optional(Schema.NonEmptyString)
+}).annotate({
+  description:
+    'The balance that a waterfall ends at, which has to match the sum of its values. The chart draws it as a last bar from zero, called "End" unless label says otherwise. In a Playground, give the balance at the starting inputs.'
+})
+export type ChartEnding = typeof ChartEndingSchema.Type
+
 const chartAxes = {
   ariaLabel: Schema.String,
   chartType: ChartTypeSchema,
   unit: Schema.optional(Schema.String),
   xScale: Schema.optional(Schema.Literal("time")),
-  categories: Schema.Array(Schema.String)
+  categories: Schema.Array(Schema.String),
+  ending: Schema.optional(ChartEndingSchema)
 }
 
 export const PlaygroundChartSeriesSchema = Schema.Struct({
@@ -173,7 +186,13 @@ const linkedChart = Schema.Struct({
 })
 
 const chartData = Schema.makeFilter<typeof linkedChart.Type>(
-  ({ chartType, xScale, categories, series }) => {
+  ({ chartType, xScale, categories, series, ending }) => {
+    if (series.length > SERIES_COLORS) {
+      return `A chart has ${String(SERIES_COLORS)} colours, one for each series, and this one has ${String(series.length)} series. Add the smallest up as "Other", or split them over two charts.`
+    }
+    if (ending !== undefined && chartType !== "waterfall") {
+      return "Only a waterfall has an ending"
+    }
     if (series.some((s) => s.values.length > categories.length)) {
       return "Every chart value needs a category"
     }
@@ -223,7 +242,14 @@ export const ChartBlockSchema = Schema.TaggedStruct("Chart", {
   series: Schema.Array(ChartSeriesSchema),
   referenceLine: Schema.optional(ChartReferenceLineSchema),
   source: Schema.optional(Schema.String)
-}).check(chartData)
+}).check(
+  chartData,
+  Schema.makeFilter(({ chartType, categories, series, ending }) =>
+    chartType === "waterfall"
+      ? endingIssue(categories, series[0]?.values ?? [], ending)
+      : undefined
+  )
+)
 export type ChartBlock = typeof ChartBlockSchema.Type
 
 /* ---------- 5. PLAYGROUND ---------- */
@@ -299,7 +325,7 @@ export const PlaygroundDecisionSchema = Schema.Struct({
 })
 export type PlaygroundDecision = typeof PlaygroundDecisionSchema.Type
 
-export const PlaygroundBlockSchema = Schema.TaggedStruct("Playground", {
+const playground = Schema.TaggedStruct("Playground", {
   title: Schema.String,
   subtitle: Schema.optional(Schema.String),
   controls: Schema.Array(PlaygroundControlSchema),
@@ -310,7 +336,21 @@ export const PlaygroundBlockSchema = Schema.TaggedStruct("Playground", {
     Schema.Array(Schema.Struct({ when: Schema.String, text: Schema.String }))
   ),
   chart: Schema.optional(PlaygroundLinkedChartSchema)
-}).check(
+})
+
+/** Formulas have no values yet, so the inputs that the reader starts from decide. */
+const startingEndingIssue = (
+  block: typeof playground.Type
+): string | undefined => {
+  const { chart } = block
+  if (chart?.chartType !== "waterfall") return undefined
+  const { scope } = calculate(block, startValues(block))
+  const values = chartSeries(chart, scope)[0]?.values ?? []
+  return endingIssue(chart.categories, values, chart.ending)
+}
+
+export const PlaygroundBlockSchema = playground.check(
+  Schema.makeFilter(startingEndingIssue),
   Schema.makeFilter(({ controls, outputs, presets, decision }) => {
     if (!decision) return true
     if (!presets || presets.length < 2)

@@ -8,6 +8,7 @@ import { withoutNoise } from "../core/expr.js"
 import { sum } from "../core/flow.js"
 import { textWidth } from "../core/textWidth.js"
 import { trendAxis, trendSegments, trendTicks } from "../core/trend.js"
+import { balance, withEnding } from "../core/waterfall.js"
 import { ChartBlockSchema } from "../schema/blocks.js"
 import type { ChartBlock } from "../schema/blocks.js"
 import {
@@ -136,13 +137,17 @@ const referenceLabel = (block: ChartBlock) => {
   return ref.label ? `${ref.label}: ${value}` : value
 }
 
+/** A waterfall opens and ends with a balance, and every step between them is a change. */
+const isChange = ({ chartType, categories }: ChartBlock, index: number) =>
+  chartType === "waterfall" && index > 0 && index < categories.length - 1
+
 const reading = (
   block: ChartBlock,
   value: number | null | undefined,
   index: number
 ) => {
   if (typeof value !== "number") return "No value"
-  return block.chartType === "waterfall" && index > 0
+  return isChange(block, index)
     ? formatDifference(value, block.unit)
     : formatMeasurement(value, block.unit)
 }
@@ -369,31 +374,45 @@ const renderChartSvg = (
   })
 
   if (block.chartType === "waterfall") {
-    const primary = series[0]
-    const vals = primary?.values ?? []
-    const steps: Array<{
-      readonly cat: string
-      readonly start: number
-      readonly end: number
-      readonly delta: number
-      readonly isFirst: boolean
-    }> = []
-    let running = 0
-    categories.slice(0, vals.length).forEach((cat, idx) => {
-      const delta = vals[idx]
-      if (typeof delta !== "number") return
-      const start = idx === 0 ? 0 : running
-      const end = idx === 0 ? delta : running + delta
-      running = end
-      steps.push({ cat, start, end, delta, isFirst: idx === 0 })
+    const values = series[0]?.values ?? []
+    const steps = categories.map((cat, idx) => {
+      const change = isChange(block, idx)
+      const value = values[idx] ?? 0
+      return {
+        cat,
+        value,
+        change,
+        start: change ? balance(values.slice(0, idx)) : 0,
+        end: change ? balance(values.slice(0, idx + 1)) : value
+      }
     })
     const allVals = [...steps.flatMap((s) => [s.start, s.end]), ...refValues]
     const bounds = niceBounds(allVals, true)
     const mapY = scaleY(bounds)
     const ticks = buildTicks(bounds.min, bounds.max, block.unit)
+    const labelled = (unit: string | undefined) =>
+      steps.map(({ value, change }) =>
+        change
+          ? formatDifference(value, unit, "compact")
+          : formatMeasurement(value, unit)
+      )
+    const withUnit = labelled(block.unit)
+    // On a phone, the axis alone carries a unit that the bars have no room for.
+    const valueLabels = withUnit.every((text) => textWidth(text) <= slotW)
+      ? withUnit
+      : labelled(undefined)
 
     return svg.children(
       ...gridlines(ticks, mapY),
+      bounds.min < 0 &&
+        h.line.attrs({
+          "data-baseline": "true",
+          x1: String(padL),
+          y1: String(mapY(0)),
+          x2: String(width - padR),
+          y2: String(mapY(0)),
+          stroke: "var(--ev-border-strong)"
+        }),
       renderReferenceLineY(h, block, mapY, padL, width - padR),
       ...steps.map((step, idx) => {
         const barW = Math.min(54, slotW * 0.62)
@@ -403,16 +422,13 @@ const renderChartSvg = (
         const topY = Math.min(y1, y2)
         const barH = Math.abs(y2 - y1)
         const isActive = activeIndex === idx
-        const fill = step.isFirst
-          ? seriesColor(0)
-          : step.delta >= 0
-            ? seriesColor(1)
-            : seriesColor(2)
+        const fill = seriesColor(!step.change ? 0 : step.value >= 0 ? 1 : 2)
         const prevStep = idx > 0 ? steps[idx - 1] : undefined
         const prevRightX =
           prevStep !== undefined
             ? padL + (idx - 1) * slotW + slotW / 2 + barW / 2
             : undefined
+        const linkY = mapY(prevStep?.end ?? 0)
 
         return h.g
           .attrs({ "data-category": step.cat, style: "cursor: pointer" })
@@ -422,14 +438,14 @@ const renderChartSvg = (
             prevRightX !== undefined &&
               h.line.attrs({
                 x1: String(prevRightX),
-                y1: String(y1),
+                y1: String(linkY),
                 x2: String(cx - barW / 2),
-                y2: String(y1),
+                y2: String(linkY),
                 stroke: "var(--ev-border-strong)",
                 "stroke-width": "1",
                 "stroke-dasharray": "3 3"
               }),
-            step.delta === 0
+            step.value === 0
               ? zeroMark(h, cx - barW / 2, barW, topY, "var(--ev-fg)")
               : h.rect.attrs({
                   x: String(cx - barW / 2),
@@ -440,7 +456,7 @@ const renderChartSvg = (
                   stroke: isActive ? "var(--ev-fg)" : "none",
                   "stroke-width": isActive ? "2" : "0"
                 }),
-            categories.length <= 10 &&
+            categories.length <= 11 &&
               h.svgText
                 .attrs({
                   x: String(cx),
@@ -450,11 +466,7 @@ const renderChartSvg = (
                   "font-weight": "500",
                   fill: "var(--ev-fg)"
                 })
-                .children(
-                  step.isFirst
-                    ? formatMeasurement(step.delta, block.unit)
-                    : formatDifference(step.delta, block.unit, "compact")
-                ),
+                .children(valueLabels[idx]),
             h.svgText
               .attrs({
                 x: String(cx),
@@ -749,7 +761,7 @@ export const ChartView = ChartDef.make({
       $.model.selected >= 0 ? $.model : $.evolve({ preview: index })
   },
   view: (h, model) => {
-    const { block } = h.props
+    const block = withEnding(h.props.block)
     const horizontal = block.chartType === "hbar"
     const activeIndex = model.selected < 0 ? model.preview : model.selected
     const readoutText =
@@ -780,7 +792,7 @@ export const ChartView = ChartDef.make({
                           h.span
                             .class("ev-legend-swatch")
                             .attr("style", `background: ${seriesColor(0)}`),
-                          "Start"
+                          "Start and end"
                         ),
                       h.span
                         .class("ev-legend-item")
