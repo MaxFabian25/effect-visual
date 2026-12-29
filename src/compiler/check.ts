@@ -607,7 +607,8 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     const points = ['line', 'area', 'sparkline'].includes(block.chartType);
     const series = block.chartType === 'waterfall' ? block.series.slice(0, 1) : block.series;
     const directLabels = ['bar', 'grouped'].includes(block.chartType) &&
-      block.categories.length <= 8 && series.length <= 2 && chart.querySelector('g[data-category]');
+      block.categories.length <= 8 && series.length <= 2 && chart.querySelector('g[data-category]') &&
+      !chart.querySelector('g[data-tick]');
     if (horizontal && series.length <= 2) {
       const headings = horizontal.querySelectorAll('.ev-bars-head > span');
       for (const [j, s] of series.entries()) {
