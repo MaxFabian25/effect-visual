@@ -178,10 +178,11 @@ const uncheckedEndings = (
       : Predicate.isTagged(block, "Chart")
         ? block
         : undefined
-    const values = chart?.series[0]?.values
-    return chart?.chartType === "waterfall" && !chart.ending && values?.length
+    if (chart?.chartType !== "waterfall" || chart.ending) return []
+    const total = balance(chart.series[0]?.values ?? [])
+    return chart.categories.length > 0 && Number.isFinite(total)
       ? [
-          `The waterfall "${chart.ariaLabel}" ends at ${String(balance(values))}, the sum of its values. Compare that with your source, and state the balance there as "ending": { "value": ... } to have it checked.`
+          `The waterfall "${chart.ariaLabel}" ends at ${String(total)}, the sum of its values. Compare that with your source, and state the balance there as "ending": { "value": ... } to have it checked.`
         ]
       : []
   })

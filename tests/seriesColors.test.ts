@@ -66,6 +66,8 @@ const colours = async (input: unknown, marks: string, attribute: string) => {
   return found
 }
 
+const six = [..."123456"].map((n) => `var(--ev-chart-${n})`)
+
 describe("Every series has a colour of its own", () => {
   test.each([
     ["stacked", '[data-category="Mon"] rect', "fill"],
@@ -78,10 +80,9 @@ describe("Every series has a colour of its own", () => {
   ])(
     "%s draws six series in six colours and refuses a seventh",
     async (chartType, marks, attribute) => {
-      for (const six of documents(chartType, 6)) {
-        const found = await colours(six, marks, attribute)
-        expect(found).toHaveLength(6)
-        expect(new Set(found).size).toBe(6)
+      for (const doc of documents(chartType, 6)) {
+        const found = await colours(doc, marks, attribute)
+        expect(found).toEqual(six)
       }
       for (const seven of documents(chartType, 7))
         expect(() => decodeVisualDocumentSync(seven)).toThrow(
@@ -92,8 +93,7 @@ describe("Every series has a colour of its own", () => {
 
   test("a flow draws six sources in six colours and refuses a seventh", async () => {
     const found = await colours(flow(6), "path[opacity]", "fill")
-    expect(found).toHaveLength(6)
-    expect(new Set(found).size).toBe(6)
+    expect(found).toEqual(six)
     expect(() => decodeVisualDocumentSync(flow(7))).toThrow(
       "this one has 7 sources"
     )
@@ -107,10 +107,10 @@ describe("Every series has a colour of its own", () => {
     ]
     expect(styles).toHaveLength(3 * 6)
     for (let style = 0; style < 3; style++) {
-      const six = styles.slice(style * 6, style * 6 + 6)
-      expect(six.map((match) => match[1])).toEqual([..."123456"])
+      const declared = styles.slice(style * 6, style * 6 + 6)
+      expect(declared.map((match) => match[1])).toEqual([..."123456"])
       for (const scheme of [2, 3])
-        expect(new Set(six.map((match) => match[scheme])).size).toBe(6)
+        expect(new Set(declared.map((match) => match[scheme])).size).toBe(6)
     }
   })
 })

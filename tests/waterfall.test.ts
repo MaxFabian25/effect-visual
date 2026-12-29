@@ -76,11 +76,14 @@ const draw = async (cash: Cash) => {
   const rows = [...dom.querySelectorAll("tbody tr")].map((row) =>
     [...row.children].map((cell) => cell.textContent)
   )
-  const zero = Number(
-    dom.querySelector("line[data-baseline]")?.getAttribute("y1")
-  )
+  const ends = (line: string) =>
+    ["x1", "x2", "y1", "y2"].map((end) =>
+      Number(dom.querySelector(line)?.getAttribute(end))
+    )
+  const zero = ends("line[data-baseline]")
+  const gridline = ends("svg g > line")
   win.close()
-  return { bars, rows, zero }
+  return { bars, rows, zero, gridline }
 }
 
 const refusal = (doc: unknown) => {
@@ -119,7 +122,7 @@ describe("How a waterfall ends", () => {
   })
 
   test("draws an ending below zero downwards from zero", async () => {
-    const { bars, zero } = await draw({
+    const { bars, zero, gridline } = await draw({
       categories: ["Opening", "Loss"],
       values: [50, -80]
     })
@@ -127,7 +130,10 @@ describe("How a waterfall ends", () => {
     expect(end?.value).toBe("-30")
     expect(end?.top).toBeCloseTo(opening?.bottom ?? 0)
     expect(end?.bottom).toBeCloseTo(loss?.bottom ?? 0)
-    expect(zero).toBeCloseTo(end?.top ?? 0)
+    const [left, right] = gridline
+    expect(zero).toEqual([left, right, end?.top, end?.top])
+    const above = await draw(cash)
+    expect(above.zero).toEqual([Number.NaN, Number.NaN, Number.NaN, Number.NaN])
   })
 
   test("bars without room for the unit leave it to the axis", async () => {
@@ -267,6 +273,18 @@ describe("A waterfall that follows controls", () => {
       Effect.provide(Layer.mergeAll(TestHost.layer(), TestClock.layer())),
       Effect.runPromise
     )
+  })
+
+  test("a formula that fails shows its message in place of the chart", async () => {
+    const failing = trial({ ...cash, values: [100, "sales / 0", -18] })
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(VisualApp, {
+        doc: decodeVisualDocumentSync(failing)
+      })
+    )
+    expect(html).toContain("The chart needs a valid number")
+    const { warnings } = await Effect.runPromise(compileVisualDocument(failing))
+    expect(warnings).toEqual([])
   })
 
   test("a reader's input may make the last change equal the balance", async () => {

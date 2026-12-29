@@ -41,7 +41,6 @@ export const endingIssue = (
   const name = categories[values.length - 1] ?? ""
   if (
     ending === undefined &&
-    values.length > 1 &&
     (sameName(name, label) ||
       (last !== 0 &&
         Math.abs(last - before) <= Math.abs(before) * SAME_BALANCE))
