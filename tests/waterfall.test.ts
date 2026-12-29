@@ -89,7 +89,7 @@ const refusal = (doc: unknown) => {
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
   }
-  return undefined
+  return "accepted"
 }
 
 const cash = {
@@ -152,9 +152,9 @@ describe("How a waterfall ends", () => {
       ending
     ])
     const stated = { value: Number(ending) }
-    expect(
-      refusal(document({ categories, values, ending: stated }))
-    ).toBeUndefined()
+    expect(refusal(document({ categories, values, ending: stated }))).toBe(
+      "accepted"
+    )
   })
 
   test.each([
@@ -168,7 +168,7 @@ describe("How a waterfall ends", () => {
     async (name, values) => {
       const steps = values.map((_, i) => `Step ${String(i)}`)
       const categories = [...steps.slice(0, -1), name]
-      const message = refusal(document({ categories, values })) ?? ""
+      const message = refusal(document({ categories, values }))
       expect(message).toContain("draws the ending itself")
       const [asBalance, asChange] = [
         ...message.matchAll(/"ending": (\{.*?\})/g)
@@ -181,7 +181,7 @@ describe("How a waterfall ends", () => {
       }
       const reply = refusal(document(shorter))
       if (values.at(-1) === 127 || values.at(-1) === -30)
-        expect(reply).toBeUndefined()
+        expect(reply).toBe("accepted")
       else expect(reply).toContain("The values add up to")
       const { bars } = await draw({
         categories,
@@ -201,7 +201,7 @@ describe("How a waterfall ends", () => {
   ])("a last change called %s in %j is accepted", (name, values) => {
     const steps = values.map((_, i) => `Step ${String(i)}`)
     const categories = [...steps.slice(0, -1), name]
-    expect(refusal(document({ categories, values }))).toBeUndefined()
+    expect(refusal(document({ categories, values }))).toBe("accepted")
   })
 
   test("a stated ending has to match the values, and says what to repair", async () => {
@@ -216,12 +216,12 @@ describe("How a waterfall ends", () => {
           ending: { label: "Balance", value }
         })
       )
-    expect(stated(127)).toBeUndefined()
+    expect(stated(127)).toBe("accepted")
     expect(stated(130)).toContain("add a step for the difference of 3.")
     expect(stated(127, [...cash.values, 127])).toContain(
       "Leave out the last value"
     )
-    expect(stated(254, [...cash.values, 127])).toBeUndefined()
+    expect(stated(254, [...cash.values, 127])).toBe("accepted")
     const { bars } = await draw({
       ...cash,
       ending: { label: "Ultimo", value: 127 }
