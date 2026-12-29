@@ -130,8 +130,8 @@ describe("How a waterfall ends", () => {
     expect(end?.value).toBe("-30")
     expect(end?.top).toBeCloseTo(opening?.bottom ?? 0)
     expect(end?.bottom).toBeCloseTo(loss?.bottom ?? 0)
-    const [left, right] = gridline
-    expect(zero).toEqual([left, right, end?.top, end?.top])
+    const top = end?.top ?? Number.NaN
+    expect(zero).toEqual([...gridline.slice(0, 2), top, top])
     const above = await draw(cash)
     expect(above.zero).toEqual([Number.NaN, Number.NaN, Number.NaN, Number.NaN])
   })
@@ -284,7 +284,11 @@ describe("A waterfall that follows controls", () => {
     )
     expect(html).toContain("The chart needs a valid number")
     const { warnings } = await Effect.runPromise(compileVisualDocument(failing))
-    expect(warnings).toEqual([])
+    expect(warnings).toStrictEqual([])
+    const stated = { ...cash, values: [100, "sales / 0", -18] }
+    expect(refusal(trial({ ...stated, ending: { value: 82 } }))).toBe(
+      "accepted"
+    )
   })
 
   test("a reader's input may make the last change equal the balance", async () => {
@@ -317,8 +321,13 @@ describe("Compiling a waterfall", () => {
     }
     for (const make of [document, trial]) {
       const stated = make({ ...cash, ending: { value: 127 } })
-      expect((await compile(stated)).warnings).toEqual([])
+      expect((await compile(stated)).warnings).toStrictEqual([])
     }
+    const lone = await compile(document({ categories: ["A"], values: [250] }))
+    expect(lone.warnings).toHaveLength(1)
+    const empty = { categories: [], values: [] }
+    expect((await compile(document(empty))).warnings).toStrictEqual([])
+    expect((await draw(empty)).bars).toStrictEqual([])
   })
 
   test.skipIf(Bun.which("agent-browser") === null)(
