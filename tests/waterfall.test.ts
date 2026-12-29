@@ -98,8 +98,14 @@ const draw = async (cash: Cash) => {
     )
   const zero = ends("line[data-baseline]")
   const gridline = ends("svg g > line")
+  const legend = Object.fromEntries(
+    [...dom.querySelectorAll(".ev-legend-item")].map((item) => [
+      item.textContent,
+      item.querySelector(".ev-legend-swatch")?.getAttribute("style")
+    ])
+  )
   win.close()
-  return { bars, rows, zero, gridline }
+  return { bars, rows, zero, gridline, legend }
 }
 
 const refusal = (doc: unknown) => {
@@ -118,7 +124,7 @@ const cash = {
 
 describe("How a waterfall ends", () => {
   test("adds the changes to the opening balance and draws the ending from zero", async () => {
-    const { bars, rows } = await draw({ ...cash, unit: "$" })
+    const { bars, rows, legend } = await draw({ ...cash, unit: "$" })
     expect(bars.map(({ name, value }) => [name, value])).toEqual([
       ["Opening", "$100"],
       ["Sales", "+$45"],
@@ -133,8 +139,14 @@ describe("How a waterfall ends", () => {
     expect((end.bottom - end.top) / (opening.bottom - opening.top)).toBeCloseTo(
       1.27
     )
+    const colour = (index: number) => `background: ${bars[index]?.fill ?? ""}`
+    expect(legend).toEqual({
+      "Start and end": colour(0),
+      Increase: colour(1),
+      Decrease: colour(2)
+    })
     expect(end.fill).toBe(opening.fill ?? "")
-    expect(new Set(bars.map(({ fill }) => fill)).size).toBe(3)
+    expect(new Set(Object.values(legend)).size).toBe(3)
   })
 
   test("draws an ending below zero downwards from zero", async () => {
