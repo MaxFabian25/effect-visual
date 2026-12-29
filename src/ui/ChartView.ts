@@ -82,12 +82,11 @@ const extent = (
   values: ReadonlyArray<number>,
   includeZero: boolean
 ): Bounds => {
-  const drawn = values.filter(Number.isFinite)
-  if (drawn.length === 0) return { min: 0, max: 1 }
-  const [first = 0] = includeZero ? [0] : drawn
+  if (values.length === 0) return { min: 0, max: 1 }
+  const [first = 0] = includeZero ? [0] : values
   let min = first
   let max = first
-  for (const v of drawn) {
+  for (const v of values) {
     if (v < min) min = v
     if (v > max) max = v
   }

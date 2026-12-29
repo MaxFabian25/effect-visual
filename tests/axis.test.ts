@@ -8,6 +8,7 @@ import { Window } from "happy-dom"
 import { compileVisualDocument } from "../src/compiler/build.js"
 import { checkHtmlFile } from "../src/compiler/check.js"
 import { roundTicks } from "../src/core/axis.js"
+import { chartLabelWidth } from "../src/core/textWidth.js"
 import { ChartBlockSchema } from "../src/schema/blocks.js"
 import type { ChartBlock } from "../src/schema/blocks.js"
 import { ChartView } from "../src/ui/ChartView.js"
@@ -42,6 +43,7 @@ const draw = async (block: ChartBlock) => {
     )
   const drawn = {
     ticks: texts("g[data-tick] text"),
+    room: heights("g[data-tick] text", "x"),
     lines: heights("g[data-tick] line", "y1"),
     tops: heights("g[data-category] rect", "y"),
     labels: texts("g[data-category] > g > text"),
@@ -90,6 +92,27 @@ describe("The numbers on a vertical axis", () => {
     expect(Math.min(...tops)).toBeGreaterThan(Math.min(...lines))
   })
 
+  test.each([
+    ["EUR", 1_250_000],
+    [LONG_UNIT, 12_345_678_900],
+    ["ms", 5]
+  ])("have room for their widest label in %s up to %d", async (unit, most) => {
+    const { ticks, room } = await draw(
+      chart("line", [-most / 5, most / 2, most], unit)
+    )
+    const widest = Math.max(...ticks.map((label) => chartLabelWidth(label)))
+    expect(ticks).toHaveLength(room.length)
+    expect(Math.min(...room)).toBeGreaterThanOrEqual(widest)
+  })
+
+  test("reach the totals of a stack above and below zero", async () => {
+    const { ticks } = await draw({
+      ...chart("stacked", [60, -30]),
+      series: ["S", "T"].map((name) => ({ name, values: [60, -30] }))
+    })
+    expect(ticks).toEqual(["-100", "-50", "0", "50", "100", "150"])
+  })
+
   test("leave a long unit to one line above the chart", async () => {
     for (const type of ["waterfall", "stacked", "line", "area"] as const) {
       const long = await draw(chart(type, [100, 45, 18], LONG_UNIT))
@@ -110,6 +133,21 @@ describe("The numbers on a vertical axis", () => {
     expect(tight.labels).toEqual([])
     expect(tight.ticks).toEqual(["0", "100", "200", "300", "400"])
     expect(tight.legend).toEqual([`Unit: ${LONG_UNIT}`])
+  })
+
+  test("leave out values at different heights only when they would touch", async () => {
+    const apart = await draw(
+      chart("bar", [100, 10, 100, 10, 100], "DKK per customer")
+    )
+    expect(apart.labels).toHaveLength(5)
+    const level = await draw(
+      chart("bar", [100, 99, 98, 97, 96], "DKK per customer")
+    )
+    expect(level.labels).toEqual([])
+    const eight = await draw(chart("bar", [1, 2, 3, 4, 5, 6, 7, 8]))
+    expect(eight.labels).toHaveLength(8)
+    const nine = await draw(chart("bar", [1, 2, 3, 4, 5, 6, 7, 8, 9]))
+    expect(nine.labels).toEqual([])
   })
 
   test("give a total without its unit, or none, when the slot is narrower", async () => {
