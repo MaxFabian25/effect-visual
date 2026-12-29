@@ -1,8 +1,43 @@
-import { Predicate } from "effect"
-import type { PlaygroundBlock, PlaygroundDecision } from "../schema/blocks.js"
+import { Match, Predicate } from "effect"
+import type {
+  PlaygroundBlock,
+  PlaygroundDecision,
+  PlaygroundLinkedChart
+} from "../schema/blocks.js"
 import { evalExpr, withoutNoise } from "./expr.js"
 
 export type Inputs = Readonly<Record<string, string | number | boolean>>
+
+export const startValues = ({
+  controls
+}: Pick<PlaygroundBlock, "controls">): Record<
+  string,
+  string | number | boolean
+> =>
+  Object.fromEntries(
+    controls.map((control) => [
+      control.id,
+      Match.value(control).pipe(
+        Match.tagsExhaustive({
+          Range: ({ value }) => value,
+          Toggle: ({ value }) => value,
+          Select: ({ value, options }) => value ?? options[0]?.value ?? ""
+        })
+      )
+    ])
+  )
+
+/** The series with a number for each formula, or NaN for one that fails. */
+export const chartSeries = (
+  { series }: Pick<PlaygroundLinkedChart, "series">,
+  scope: Inputs
+) =>
+  series.map(({ name, values }) => ({
+    name,
+    values: values.map((value) =>
+      typeof value === "string" ? withoutNoise(evalExpr(value, scope)) : value
+    )
+  }))
 
 const atBoundary = (value: number, boundary: number) =>
   Number.isFinite(boundary) &&

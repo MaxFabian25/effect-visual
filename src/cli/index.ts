@@ -102,7 +102,7 @@ const SCHEMA_OVERVIEW = {
     {
       tag: "Chart",
       description:
-        'Bar, hbar, grouped, stacked, line, area, waterfall or sparkline. Use null for gaps and xScale: "time" with increasing YYYY-MM-DD dates on trends.'
+        'Bar, hbar, grouped, stacked, line, area, waterfall or sparkline. Use null for gaps and xScale: "time" with increasing YYYY-MM-DD dates on trends. Up to six series, because each needs a colour of its own. A waterfall takes one series, the opening balance and then each signed change, and draws the ending itself. State the final balance as ending { value, label? } to have it checked against the sum, and keep it out of values.'
     },
     {
       tag: "Playground",
@@ -143,7 +143,8 @@ const SCHEMA_OVERVIEW = {
     },
     {
       tag: "Flow",
-      description: "Two-column Sankey with ribbons weighted by quantity."
+      description:
+        "Two-column Sankey with ribbons weighted by quantity. Up to six sources."
     },
     {
       tag: "Map",

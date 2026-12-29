@@ -15,6 +15,9 @@ export type ThemeStyle = typeof ThemeStyleSchema.Type
 export const RenderModeSchema = Schema.Literals(["t3", "standalone"])
 export type RenderMode = typeof RenderModeSchema.Type
 
+/** A chart has this many colours, and each one stands for one series. */
+export const SERIES_COLORS = 6
+
 export const BadgeSchema = Schema.Struct({
   label: Schema.String,
   tone: Schema.optional(ToneSchema)

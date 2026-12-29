@@ -1,6 +1,7 @@
 import { BigDecimal } from "effect"
 import type { Html } from "effect/ui/html"
 import type { PanelBlock } from "../schema/blocks.js"
+import { SERIES_COLORS } from "../schema/common.js"
 import type { Badge, Callout, Tone } from "../schema/common.js"
 
 interface TonePalette {
@@ -46,7 +47,7 @@ export const toneColors = (tone?: Tone): TonePalette => {
 }
 
 export const seriesColor = (index: number) =>
-  `var(--ev-chart-${String((Math.max(0, index) % 6) + 1)})`
+  `var(--ev-chart-${String((Math.max(0, index) % SERIES_COLORS) + 1)})`
 
 const numberFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2

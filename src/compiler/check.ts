@@ -618,7 +618,10 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
     const options = chart.querySelectorAll('select option:not([value="-1"])');
     const table = chart.parentElement.querySelectorAll('.ev-table tbody tr');
     const positions = new Map();
-    for (const [idx, label] of block.categories.entries()) {
+    const steps = block.categories.length;
+    const ends = block.chartType === 'waterfall' && steps > 0;
+    const labels = ends ? [...block.categories, block.ending?.label ?? 'End'] : block.categories;
+    for (const [idx, label] of labels.entries()) {
       const row = rows[idx];
       const text = points ? options[idx] : horizontal
         ? row?.querySelector('.ev-category') : row?.querySelector(':scope > text:last-child');
@@ -656,7 +659,7 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
             report('missing reference for "' + label + '" in "' + s.name + '"');
         }
       } else {
-        if (row.querySelectorAll('rect, line[data-zero]').length !== series.filter(s => s.values[idx] != null).length)
+        if (row.querySelectorAll('rect, line[data-zero]').length !== (idx === steps ? 1 : series.filter(s => s.values[idx] != null).length))
           report('missing mark for "' + label + '"');
         if (directLabels) {
           const labels = row.querySelectorAll(':scope > g > text');
@@ -669,6 +672,28 @@ const BROWSER_AUDIT_SCRIPT = `(async () => {
           }
         }
       }
+    }
+    if (ends) {
+      const shown = Array.from(table, tr => Number(tr.querySelector('td')?.dataset.value));
+      const total = shown.slice(0, steps).reduce((sum, value) => sum + value, 0);
+      const size = Math.max(...shown.map(Math.abs));
+      if (shown.length !== steps + 1 || !(Math.abs(shown[steps] - total) <= size * 1e-9))
+        report('the ending is not the sum of the steps');
+      const mark = idx => {
+        const el = rows[idx]?.querySelector('rect, line[data-zero]');
+        const top = Number(el?.getAttribute('y') ?? el?.getAttribute('y1') ?? NaN);
+        return { top, bottom: top + Number(el?.getAttribute('height') ?? 0) };
+      };
+      // The largest step gives the scale, because the opening can be zero.
+      const largest = shown.slice(0, steps).reduce((best, value, idx) => Math.abs(value) > Math.abs(shown[best]) ? idx : best, 0);
+      const before = shown.slice(0, largest).reduce((sum, value) => sum + value, 0);
+      const lowest = Math.min(before, before + shown[largest]);
+      const step = mark(largest);
+      const scale = (step.bottom - step.top) / Math.abs(shown[largest]) || 0;
+      const y = value => step.bottom - (value - lowest) * scale;
+      const end = mark(steps);
+      if (!(Math.abs(end.top - y(Math.max(0, shown[steps]))) <= 0.5 && Math.abs(end.bottom - y(Math.min(0, shown[steps]))) <= 0.5))
+        report('the ending is not drawn from zero to its value');
     }
     if (block.xScale === 'time' && positions.size >= 2) {
       const samples = Array.from(positions, ([idx, x]) => ({ time: Date.parse(block.categories[idx]), x }));

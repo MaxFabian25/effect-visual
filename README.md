@@ -204,7 +204,7 @@ effect-visual schema [explanation|model|document|blocks]
 1. `Graph` — Directed node/edge architecture or dependency graph with pan/zoom and blast-radius focus.
 2. `Sequence` — Actor-to-actor sequence diagram (`sync`, `async`, `return`, `self`, `note`).
 3. `Fsm` — Interactive finite state machine simulator with guards, actions, and transition trace.
-4. `Chart` — Data chart (`bar`, `hbar`, `grouped`, `stacked`, `line`, `area`, `waterfall`, `sparkline`).
+4. `Chart` — Data chart (`bar`, `hbar`, `grouped`, `stacked`, `line`, `area`, `waterfall`, `sparkline`) with up to six series, because each needs a colour of its own. See [how a waterfall ends](#a-waterfall-draws-its-own-ending).
 5. `Playground` — Interactive parameter playground (`Range`, `Toggle`, `Select` controls), formula outputs, and linked chart.
 6. `Compare` — Before/after metric comparison in side-by-side or overlay view.
 7. `Stepper` shows all steps, code and callouts in order. Select a heading to mark your place.
@@ -216,11 +216,30 @@ effect-visual schema [explanation|model|document|blocks]
 13. [Requests](examples/requests.json) places requests on one clock. Select one to inspect overlaps.
 14. [Linked](examples/linked.json) highlights the same record across several metrics. Use a distinct ID for each record.
 15. [Illustration](examples/illustration.json) follows content through repositories, files, screens and databases.
-16. [Flow](examples/flow.json) shows how a quantity splits between sources and destinations in a two-column Sankey diagram.
+16. [Flow](examples/flow.json) shows how a quantity splits between sources and destinations in a two-column Sankey diagram, with up to six sources.
 17. [Map](examples/map.json) plots latitude and longitude against optional local outlines.
 18. [Variants](examples/variants.json) compares editable interface proposals. Select a preview to change its text, layout or emphasis.
 19. [Simulation](examples/simulation.json) lets you rotate and tilt a 3D view and scrub through circular orbits or motion with constant acceleration.
 20. [Figure](examples/derivation.json) pairs drawings, equations and text in a continuous explanation.
+
+## A waterfall draws its own ending
+
+Give a `waterfall` one series: the opening balance, then each change with its sign. The chart adds them up and draws the ending as a last bar from zero, so keep the final balance out of `categories` and `values`. State it as `ending` instead:
+
+```json
+{
+  "_tag": "Chart",
+  "title": "Where did the cash go?",
+  "ariaLabel": "Cash from opening to closing balance",
+  "chartType": "waterfall",
+  "categories": ["Opening", "Sales", "Rent"],
+  "series": [{ "name": "Cash", "values": [100, 45, -18] }],
+  "ending": { "label": "Closing", "value": 127 }
+}
+```
+
+- **With `ending`**, compiling stops when the values don't add up to that balance. The `label` is optional, and the bar is called "End" without it. In a `Playground`, give the balance at the starting inputs, and the bar then follows the controls.
+- **Without `ending`**, compiling prints the balance that the chart ends at, for you to compare. It stops when the last value is named "End" or is within 2% of the balance before it, because that value is probably the final balance and would count twice. If it is a real change, such as sales that double the balance, state the `ending` that includes it.
 
 ## Check the conclusion
 
