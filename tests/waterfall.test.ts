@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { HtmlServer } from "effect/ui/html"
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing"
@@ -10,6 +10,12 @@ import { Locator, TestHost } from "effect/ui/testing"
 import { Window } from "happy-dom"
 import { compileVisualDocument } from "../src/compiler/build.js"
 import { checkHtmlFile } from "../src/compiler/check.js"
+import {
+  ChartBlockSchema,
+  ChartEndingSchema,
+  PlaygroundBlockSchema,
+  PlaygroundRangeControlSchema
+} from "../src/schema/blocks.js"
 import type { ChartEnding } from "../src/schema/blocks.js"
 import { decodeVisualDocumentSync } from "../src/schema/index.js"
 import { VisualApp } from "../src/ui/App.js"
@@ -28,32 +34,42 @@ const chart = ({ values, ...rest }: Cash) => ({
   ...rest
 })
 
+const chartBlock = ChartBlockSchema.make({
+  title: "Cash",
+  ariaLabel: "Cash",
+  chartType: "waterfall",
+  categories: [],
+  series: [{ name: "Cash", values: [] }]
+})
+
 const document = (cash: Cash) => ({
   title: "Cash",
-  blocks: [{ _tag: "Chart", title: "Cash", ...chart(cash) }]
+  blocks: [{ ...chartBlock, ...chart(cash) }]
+})
+
+const playground = PlaygroundBlockSchema.make({
+  title: "Cash",
+  controls: [
+    PlaygroundRangeControlSchema.make({
+      id: "sales",
+      label: "Sales",
+      min: 0,
+      max: 200,
+      value: 45
+    })
+  ],
+  outputs: []
 })
 
 const trial = (cash: Cash) => ({
   title: "Cash",
-  blocks: [
-    {
-      _tag: "Playground",
-      title: "Cash",
-      controls: [
-        {
-          _tag: "Range",
-          id: "sales",
-          label: "Sales",
-          min: 0,
-          max: 200,
-          value: 45
-        }
-      ],
-      outputs: [],
-      chart: chart(cash)
-    }
-  ]
+  blocks: [{ ...playground, chart: chart(cash) }]
 })
+
+const decodeEnding = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ChartEndingSchema),
+  { onExcessProperty: "error" }
+)
 
 const draw = async (cash: Cash) => {
   const doc = decodeVisualDocumentSync(document(cash))
@@ -178,7 +194,7 @@ describe("How a waterfall ends", () => {
       expect(message).toContain("draws the ending itself")
       const [asBalance, asChange] = [
         ...message.matchAll(/"ending": (\{.*?\})/g)
-      ].map((match): ChartEnding => JSON.parse(match[1] ?? ""))
+      ].map((match) => decodeEnding(match[1]))
       expect(asBalance).toEqual({ label: name, value: values.at(-1) ?? 0 })
       const shorter = {
         categories: categories.slice(0, -1),

@@ -1,3 +1,4 @@
+import { Formatter } from "effect"
 import type { ChartBlock, ChartEnding } from "../schema/blocks.js"
 import { withoutNoise } from "./expr.js"
 import { sum } from "./flow.js"
@@ -45,8 +46,8 @@ export const endingIssue = (
       (last !== 0 &&
         Math.abs(last - before) <= Math.abs(before) * SAME_BALANCE))
   ) {
-    const asBalance = JSON.stringify({ label: name, value: last })
-    const asChange = JSON.stringify({
+    const asBalance = Formatter.formatJson({ label: name, value: last })
+    const asChange = Formatter.formatJson({
       ...(sameName(name, label) && { label: "Closing balance" }),
       value: total
     })
