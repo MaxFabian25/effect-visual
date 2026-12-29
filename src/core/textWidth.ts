@@ -81,6 +81,13 @@ export const codeWidth = (text: string, size: Size = "phone"): number =>
     CODE_SIZE[size]) /
   1000
 
+/** The type size of the words and numbers inside a chart. */
+const CHART_SIZE = 12
+
+/** The width of a label inside a chart, in pixels. Its digits are all as wide as a zero at most. */
+export const chartLabelWidth = (text: string): number =>
+  (sum(text.replace(/\d/g, "0"), advance) * CHART_SIZE) / 1000
+
 /** The width of one line of text in a figure, with its backticked parts in Geist Mono, in pixels. */
 export const textWidth = (text: string, size: Size = "phone"): number =>
   textParts(text).reduce(

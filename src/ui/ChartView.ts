@@ -6,7 +6,8 @@ import * as UiSchema from "effect/ui/UiSchema"
 import * as Schema from "effect/Schema"
 import { withoutNoise } from "../core/expr.js"
 import { sum } from "../core/flow.js"
-import { textWidth } from "../core/textWidth.js"
+import { roundTicks } from "../core/axis.js"
+import { chartLabelWidth, textWidth } from "../core/textWidth.js"
 import { trendAxis, trendSegments, trendTicks } from "../core/trend.js"
 import { balance, withEnding } from "../core/waterfall.js"
 import { ChartBlockSchema } from "../schema/blocks.js"
@@ -72,42 +73,207 @@ const ChartDef = Html.component({
   message: ChartMessage
 })
 
-const niceBounds = (
+interface Bounds {
+  readonly min: number
+  readonly max: number
+}
+
+const extent = (
   values: ReadonlyArray<number>,
   includeZero: boolean
-): { readonly min: number; readonly max: number } => {
-  if (values.length === 0) return { min: 0, max: 1 }
-  let min = includeZero ? 0 : (values[0] ?? 0)
-  let max = includeZero ? 0 : (values[0] ?? 0)
-  for (const v of values) {
+): Bounds => {
+  const drawn = values.filter(Number.isFinite)
+  if (drawn.length === 0) return { min: 0, max: 1 }
+  const [first = 0] = includeZero ? [0] : drawn
+  let min = first
+  let max = first
+  for (const v of drawn) {
     if (v < min) min = v
     if (v > max) max = v
   }
-  if (min === max) {
-    const pad = max === 0 ? 1 : Math.abs(max) * 0.2
-    return { min: includeZero && max >= 0 ? 0 : min - pad, max: max + pad }
+  if (min !== max) return { min, max }
+  const pad = max === 0 ? 1 : Math.abs(max) * 0.2
+  return { min: includeZero && max >= 0 ? 0 : min - pad, max: max + pad }
+}
+
+/** Room beyond the values, for a chart without an axis. */
+const paddedBounds = (
+  values: ReadonlyArray<number>,
+  includeZero: boolean
+): Bounds => {
+  const { min, max } = extent(values, includeZero)
+  const pad = (max - min) * 0.08
+  return { min: includeZero && min >= 0 ? 0 : min - pad, max: max + pad }
+}
+
+const isBars = ({ chartType }: ChartBlock) =>
+  chartType === "bar" || chartType === "grouped"
+
+const waterfallSteps = (block: ChartBlock) => {
+  const values = block.series[0]?.values ?? []
+  return block.categories.map((cat, idx) => {
+    const change = isChange(block, idx)
+    const value = values[idx] ?? 0
+    return {
+      cat,
+      value,
+      change,
+      start: change ? balance(values.slice(0, idx)) : 0,
+      end: change ? balance(values.slice(0, idx + 1)) : value
+    }
+  })
+}
+
+/** Every height that the marks of a chart reach, with its reference line. */
+const heights = (block: ChartBlock): ReadonlyArray<number> => {
+  const reference = block.referenceLine ? [block.referenceLine.value] : []
+  if (block.chartType === "waterfall")
+    return [
+      ...waterfallSteps(block).flatMap(({ start, end }) => [start, end]),
+      ...reference
+    ]
+  if (block.chartType === "stacked") {
+    const total = (idx: number, side: (a: number, b: number) => number) =>
+      block.series.reduce((sum, s) => sum + side(0, s.values[idx] ?? 0), 0)
+    return [
+      ...block.categories.flatMap((_, idx) => [
+        total(idx, Math.max),
+        total(idx, Math.min)
+      ]),
+      ...reference
+    ]
   }
-  const span = max - min
-  const pad = span * 0.08
+  return [
+    ...block.series.flatMap((s) => s.values.filter((v) => v !== null)),
+    ...reference
+  ]
+}
+
+const fromZero = ({ chartType }: ChartBlock) =>
+  chartType !== "line" && chartType !== "sparkline"
+
+const plotTop = 26
+
+const heightScale =
+  ({ min, max }: Bounds, plotH: number) =>
+  (v: number) =>
+    plotTop + plotH - ((v - min) / (max - min || 1)) * plotH
+
+/** Labelled bars, which need no axis, or undefined when their labels don't fit. */
+const labelledBars = (block: ChartBlock, width: number) => {
+  const { categories, series, unit } = block
+  if (!isBars(block) || categories.length > 8 || series.length > 2)
+    return undefined
+  const height = 232
+  const padL = 8
+  const bounds = paddedBounds(heights(block), true)
+  const mapY = heightScale(bounds, height - plotTop - 42)
+  const slotW = (width - 2 * padL) / Math.max(1, categories.length)
+  const { barW, step, groupW } = barWidths(slotW, series.length)
+  const labels = categories.flatMap((_, cIdx) =>
+    series.flatMap((s, sIdx) => {
+      const v = s.values[cIdx]
+      if (typeof v !== "number") return []
+      const center =
+        padL + (cIdx + 0.5) * slotW - groupW / 2 + sIdx * step + barW / 2
+      const half = chartLabelWidth(formatMeasurement(v, unit)) / 2 + 1
+      return [
+        {
+          left: center - half,
+          right: center + half,
+          y: Math.min(mapY(0), mapY(v))
+        }
+      ]
+    })
+  )
+  const fit = labels.every(
+    (a, i) =>
+      a.left >= 0 &&
+      a.right <= width &&
+      labels
+        .slice(i + 1)
+        .every(
+          (b) =>
+            a.right <= b.left ||
+            b.right <= a.left ||
+            Math.abs(a.y - b.y) >= labelHeight
+        )
+  )
+  return fit ? { height, padL, padR: padL, bounds, ticks: [] } : undefined
+}
+
+/** The height of one line of text in a chart. */
+const labelHeight = 16
+
+const barWidths = (slotW: number, seriesCount: number) => {
+  const count = Math.max(1, seriesCount)
+  const groupW = Math.min(slotW * 0.76, count * 42)
+  const gap = count > 1 ? Math.min(4, groupW / (count * 3)) : 0
+  const barW = (groupW - gap * (count - 1)) / count
+  return { groupW, barW, step: barW + gap }
+}
+
+/** The space beside a plot that its labels may take, and what they have at least. */
+const axisRoom = (width: number) => ({
+  least: 48,
+  most: Math.min(120, width / 4)
+})
+
+/** How a chart fills its width. `unitApart` says that the axis has no room for the unit. */
+const chartFrame = (block: ChartBlock, width: number) => {
+  if (block.chartType === "sparkline")
+    return {
+      height: 128,
+      padL: 24,
+      padR: block.series.length === 1 ? 96 : width < 400 ? 12 : 24,
+      bounds: paddedBounds(heights(block), false),
+      ticks: [],
+      unitApart: false
+    }
+  const labelled = labelledBars(block, width)
+  if (labelled) return { ...labelled, unitApart: false }
+
+  const { min, max } = extent(heights(block), fromZero(block))
+  const values = roundTicks(min, max)
+  const [bottom = min, next = max] = values
+  const formatter = new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: Math.min(
+      100,
+      Math.max(0, Math.ceil(-Math.log10(next - bottom)) + 1)
+    )
+  })
+  const written = (unit: string | undefined) => {
+    const ticks = values.map((value) => ({
+      value,
+      label: formatNumber(value, unit, formatter)
+    }))
+    const widest = Math.max(...ticks.map((tick) => chartLabelWidth(tick.label)))
+    return { ticks, room: Math.ceil(widest) + 10 }
+  }
+  const { least, most } = axisRoom(width)
+  const withUnit = written(block.unit)
+  const unitApart = Boolean(block.unit) && withUnit.room > most
+  const { ticks, room } = unitApart ? written(undefined) : withUnit
   return {
-    min: includeZero && min >= 0 ? 0 : min - pad,
-    max: max + pad
+    height: 280,
+    padL: Math.min(width / 2, Math.max(least, room)),
+    padR: width < 400 ? 12 : 24,
+    bounds: { min: bottom, max: values.at(-1) ?? max },
+    ticks,
+    unitApart
   }
 }
 
-const buildTicks = (min: number, max: number, unit?: string) => {
-  const step = (max - min) / 4
-  const formatter =
-    step > 0 && step < 0.1
-      ? new Intl.NumberFormat("en-US", {
-          maximumFractionDigits: Math.min(100, Math.ceil(-Math.log10(step)) + 1)
-        })
-      : undefined
-  return Array.from({ length: 5 }, (_, i) => {
-    const value = min + step * i
-    return { value, label: formatNumber(value, unit, formatter) }
-  })
-}
+type Frame = ReturnType<typeof chartFrame>
+
+/** The first way to write the labels above the bars that fits, or none. The axis and the table have the values too. */
+const fittingLabels = (
+  ways: ReadonlyArray<ReadonlyArray<string>>,
+  slotW: number
+): ReadonlyArray<string> =>
+  ways.find((labels) =>
+    labels.every((text) => textWidth(text.replace(/\d/g, "0")) <= slotW)
+  ) ?? []
 
 const renderReferenceLineY = (
   h: Html.H<typeof ChartMessage.Type>,
@@ -183,7 +349,7 @@ export const renderHorizontalBars = <M>(
 ) => {
   const ref = block.referenceLine
   const values = block.series.flatMap((s) => s.values.filter((v) => v !== null))
-  const { min, max } = niceBounds(ref ? [...values, ref.value] : values, true)
+  const { min, max } = paddedBounds(ref ? [...values, ref.value] : values, true)
   const percent = (v: number) => valueToRatio(v, min, max) * 100
   const zero = percent(0)
   const marker = ref && `${percent(ref.value)}%`
@@ -303,68 +469,41 @@ const renderChartSvg = (
   h: Html.H<typeof ChartMessage.Type>,
   block: ChartBlock,
   width: number,
+  { height, padL, padR, bounds, ticks }: Frame,
   activeIndex: number
 ) => {
   const categories = block.categories
   const series = block.series
   const catCount = Math.max(1, categories.length)
-  const refValues =
-    block.referenceLine !== undefined ? [block.referenceLine.value] : []
 
   const sparkline = block.chartType === "sparkline"
-  const bars = block.chartType === "bar" || block.chartType === "grouped"
-  const labelledBars = bars && catCount <= 8 && series.length <= 2
-  const height = sparkline ? 128 : labelledBars ? 232 : 280
-  const padL = sparkline
-    ? 24
-    : labelledBars
-      ? 8
-      : width < 400 && !block.unit
-        ? 48
-        : 68
-  const padR =
-    sparkline && series.length === 1
-      ? 96
-      : labelledBars
-        ? 8
-        : width < 400
-          ? 12
-          : 24
-  const padT = 26
   const padB = sparkline ? 26 : 42
   const plotW = width - padL - padR
-  const plotH = height - padT - padB
+  const plotH = height - plotTop - padB
   const slotW = plotW / catCount
-  const scaleY =
-    ({ min, max }: ReturnType<typeof niceBounds>) =>
-    (v: number) =>
-      padT + plotH - ((v - min) / (max - min || 1)) * plotH
-  const gridlines = (
-    ticks: ReturnType<typeof buildTicks>,
-    mapY: (v: number) => number
-  ) =>
-    ticks.map(({ value, label }) => {
-      const y = mapY(value)
-      return h.g.children(
-        h.line.attrs({
-          x1: String(padL),
-          y1: String(y),
-          x2: String(width - padR),
-          y2: String(y),
-          stroke: "var(--ev-hairline)",
-          "stroke-width": "1"
-        }),
-        h.svgText
-          .attrs({
-            x: String(padL - 8),
-            y: String(y + 4),
-            "text-anchor": "end",
-            "font-size": "12",
-            fill: "var(--ev-fg-muted)"
-          })
-          .children(label)
-      )
-    })
+  const mapY = heightScale(bounds, plotH)
+  const gridlines = ticks.map(({ value, label }) => {
+    const y = mapY(value)
+    return h.g.attr("data-tick", String(value)).children(
+      h.line.attrs({
+        x1: String(padL),
+        y1: String(y),
+        x2: String(width - padR),
+        y2: String(y),
+        stroke: "var(--ev-hairline)",
+        "stroke-width": "1"
+      }),
+      h.svgText
+        .attrs({
+          x: String(padL - 8),
+          y: String(y + 4),
+          "text-anchor": "end",
+          "font-size": "12",
+          fill: "var(--ev-fg-muted)"
+        })
+        .children(label)
+    )
+  })
   const svg = h.svg.attrs({
     width: String(width),
     height: String(height),
@@ -374,36 +513,21 @@ const renderChartSvg = (
   })
 
   if (block.chartType === "waterfall") {
-    const values = series[0]?.values ?? []
-    const steps = categories.map((cat, idx) => {
-      const change = isChange(block, idx)
-      const value = values[idx] ?? 0
-      return {
-        cat,
-        value,
-        change,
-        start: change ? balance(values.slice(0, idx)) : 0,
-        end: change ? balance(values.slice(0, idx + 1)) : value
-      }
-    })
-    const allVals = [...steps.flatMap((s) => [s.start, s.end]), ...refValues]
-    const bounds = niceBounds(allVals, true)
-    const mapY = scaleY(bounds)
-    const ticks = buildTicks(bounds.min, bounds.max, block.unit)
-    const labelled = (unit: string | undefined) =>
-      steps.map(({ value, change }) =>
-        change
-          ? formatDifference(value, unit, "compact")
-          : formatMeasurement(value, unit)
-      )
-    const withUnit = labelled(block.unit)
+    const steps = waterfallSteps(block)
     // On a phone, the axis alone carries a unit that the bars have no room for.
-    const valueLabels = withUnit.every((text) => textWidth(text) <= slotW)
-      ? withUnit
-      : labelled(undefined)
+    const valueLabels = fittingLabels(
+      [block.unit, undefined].map((unit) =>
+        steps.map(({ value, change }) =>
+          change
+            ? formatDifference(value, unit, "compact")
+            : formatMeasurement(value, unit)
+        )
+      ),
+      slotW
+    )
 
     return svg.children(
-      ...gridlines(ticks, mapY),
+      ...gridlines,
       bounds.min < 0 &&
         h.line.attrs({
           "data-baseline": "true",
@@ -457,6 +581,7 @@ const renderChartSvg = (
                   "stroke-width": isActive ? "2" : "0"
                 }),
             categories.length <= 11 &&
+              valueLabels.length > 0 &&
               h.svgText
                 .attrs({
                   x: String(cx),
@@ -482,15 +607,6 @@ const renderChartSvg = (
   }
 
   if (block.chartType === "stacked") {
-    const posTotals = categories.map((_, idx) =>
-      series.reduce((sum, s) => sum + Math.max(0, s.values[idx] ?? 0), 0)
-    )
-    const negTotals = categories.map((_, idx) =>
-      series.reduce((sum, s) => sum + Math.min(0, s.values[idx] ?? 0), 0)
-    )
-    const bounds = niceBounds([...posTotals, ...negTotals, ...refValues], true)
-    const mapY = scaleY(bounds)
-    const ticks = buildTicks(bounds.min, bounds.max, block.unit)
     const barW = Math.min(56, slotW * 0.6)
     const totals = categories.map((_, idx) => {
       const values = series.map((s) => s.values[idx])
@@ -498,16 +614,17 @@ const renderChartSvg = (
         ? withoutNoise(sum(values))
         : Number.NaN
     })
-    const exactTotals = totals.map((v) => formatMeasurement(v, block.unit))
     // A third of 100 has no end, so an exact total can be wider than its slot.
-    const totalLabels = exactTotals.every(
-      (text) => textWidth(text.replace(/\d/g, "0")) <= slotW
+    const totalLabels = fittingLabels(
+      [block.unit, undefined].flatMap((unit) => [
+        totals.map((v) => formatMeasurement(v, unit)),
+        totals.map((v) => formatNumber(v, unit))
+      ]),
+      slotW
     )
-      ? exactTotals
-      : totals.map((v) => formatNumber(v, block.unit))
 
     return svg.children(
-      ...gridlines(ticks, mapY),
+      ...gridlines,
       renderReferenceLineY(h, block, mapY, padL, width - padR),
       ...categories.map((cat, cIdx) => {
         const cx = padL + cIdx * slotW + slotW / 2
@@ -548,6 +665,7 @@ const renderChartSvg = (
           .children(
             ...rects,
             categories.length <= 10 &&
+              totalLabels.length > 0 &&
               h.svgText
                 .attrs({
                   x: String(cx),
@@ -572,27 +690,14 @@ const renderChartSvg = (
     )
   }
 
-  const allSeriesVals = series.flatMap((s) =>
-    s.values.filter((v) => v !== null)
-  )
-  const includeZero =
-    block.chartType === "bar" ||
-    block.chartType === "grouped" ||
-    block.chartType === "area"
-  const bounds = niceBounds([...allSeriesVals, ...refValues], includeZero)
-  const mapY = scaleY(bounds)
   const zeroY = mapY(0)
-  const ticks =
-    labelledBars || sparkline
-      ? []
-      : buildTicks(bounds.min, bounds.max, block.unit)
 
   if (block.chartType === "line" || block.chartType === "area" || sparkline) {
     const axis = trendAxis(block, padL, plotW)
-    const baselineY = sparkline ? padT + plotH : zeroY
+    const baselineY = sparkline ? plotTop + plotH : zeroY
 
     return svg.children(
-      ...gridlines(ticks, mapY),
+      ...gridlines,
       renderReferenceLineY(h, block, mapY, padL, width - padR),
       ...series.flatMap((s, sIdx) => {
         const color = seriesColor(sIdx)
@@ -670,14 +775,12 @@ const renderChartSvg = (
     )
   }
 
-  const seriesCount = Math.max(1, series.length)
-  const groupW = Math.min(slotW * 0.76, seriesCount * 42)
-  const barGap = seriesCount > 1 ? Math.min(4, groupW / (seriesCount * 3)) : 0
-  const barW = (groupW - barGap * (seriesCount - 1)) / seriesCount
+  const { groupW, barW, step } = barWidths(slotW, series.length)
+  const labelled = ticks.length === 0
 
   return svg.children(
-    ...gridlines(ticks, mapY),
-    labelledBars &&
+    ...gridlines,
+    labelled &&
       h.line.attrs({
         x1: String(padL),
         y1: String(zeroY),
@@ -701,7 +804,7 @@ const renderChartSvg = (
             const yVal = mapY(v)
             const topY = Math.min(zeroY, yVal)
             const barH = Math.abs(yVal - zeroY)
-            const bx = groupStart + sIdx * (barW + barGap)
+            const bx = groupStart + sIdx * step
             return h.g.children(
               v === 0
                 ? zeroMark(
@@ -720,7 +823,7 @@ const renderChartSvg = (
                     stroke: isActive ? "var(--ev-fg)" : "none",
                     "stroke-width": isActive ? "2" : "0"
                   }),
-              labelledBars &&
+              labelled &&
                 h.svgText
                   .attrs({
                     x: String(bx + barW / 2),
@@ -763,6 +866,7 @@ export const ChartView = ChartDef.make({
   view: (h, model) => {
     const block = withEnding(h.props.block)
     const horizontal = block.chartType === "hbar"
+    const frame = horizontal ? undefined : chartFrame(block, model.width)
     const activeIndex = model.selected < 0 ? model.preview : model.selected
     const readoutText =
       activeIndex >= 0
@@ -780,7 +884,9 @@ export const ChartView = ChartDef.make({
       (horizontal ? plot : plot.onMount(MeasurePlot({})))
         .on("pointerleave", ChartMessage.Preview({ index: -1 }))
         .children(
-          (showLegend || block.referenceLine !== undefined) &&
+          (showLegend ||
+            block.referenceLine !== undefined ||
+            frame?.unitApart) &&
             h.div
               .class("ev-chart-legend")
               .children(
@@ -838,15 +944,19 @@ export const ChartView = ChartDef.make({
                     block.series.length === 1 &&
                     block.referenceLine !== undefined)) &&
                   block.unit === "%" &&
-                  h.span("pp = percentage points")
+                  h.span("pp = percentage points"),
+                frame?.unitApart &&
+                  h.span
+                    .class("ev-legend-item")
+                    .children(`Unit: ${block.unit ?? ""}`)
               ),
-          horizontal
+          frame === undefined
             ? renderHorizontalBars(h, block, model.selected, (index) =>
                 ChartMessage.SelectPoint({
                   index: index === model.selected ? -1 : index
                 })
               )
-            : renderChartSvg(h, block, model.width, activeIndex),
+            : renderChartSvg(h, block, model.width, frame, activeIndex),
           h.div.class("ev-chart-readout").children(
             !horizontal &&
               block.categories.length > 0 &&
