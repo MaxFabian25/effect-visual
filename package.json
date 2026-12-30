@@ -38,11 +38,11 @@
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "effect": "4.2.2",
-    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#79e721fd50fa112838c0b6184055a4c2ec542372",
+    "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#03526596c19d7987c6fec6830375c10432af13aa",
     "happy-dom": "21.0.4"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",
-    "effect-config": "github:MaxFabian25/effect-config#92c3460505d618af7f7051f3c2df5eb03eb1d39c"
+    "effect-config": "github:MaxFabian25/effect-config#518271c4971497167a3df656bbfc9e17ff87db3b"
   }
 }
