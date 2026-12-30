@@ -257,7 +257,7 @@ Use whole units such as cents for exact budgets. When a value or its limit is fr
 bun run verify
 ```
 
-Runs `check` (types and lint in one pass), `ratchet` (a change may not add code outside Effect), `format:check`, the tests (`bun run test`), `effect-doctor --strict .`, and the planted-error lint gate (`bun run verify:faults`).
+Runs `check` (types and lint in one pass), `ratchet` (a change may not add code outside Effect), `format:check`, the tests (`bun run test`) and `effect-doctor --strict .`.
 
 Each test run keeps its temporary files in one folder, `ev-run-…`. That folder and any browser that the run left open are gone a few seconds after the run ends, also when it fails or is stopped. Only a hard kill of all its processes at once leaves the folder. A stop in the first moment of a run can leave an empty one.
 

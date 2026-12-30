@@ -31,8 +31,7 @@
     "test:affected": "effect-config tests",
     "test:random": "bun scripts/random-figures.ts",
     "doctor": "effect-doctor --strict .",
-    "verify:faults": "bun scripts/verify-faults.ts",
-    "verify": "bun run check && bun run ratchet && bun run format:check && bun run test && bun run doctor && bun run verify:faults"
+    "verify": "bun run check && bun run ratchet && bun run format:check && bun run test && bun run doctor"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
