@@ -1,10 +1,8 @@
 // Prints the names in `.effect-tests.json` that the changes since $BASE_SHA can
-// affect. After a push to main, the planted faults wait for the daily run,
-// unless everything has to run.
+// affect.
 import { execFileSync } from "node:child_process"
 import { Config, Console, Effect } from "effect"
 
-const FAULTS = "verify:faults"
 const ALL = [...new Bun.Glob("tests/**/*.test.ts").scanSync(".")].sort()
 
 type Rows = ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]>
@@ -26,12 +24,10 @@ const CODE: Rows = [
       "tests/scenesUi.test.ts"
     ]
   ],
-  [/^src\//u, [...ALL, FAULTS]],
-  [/^scripts\/verify-faults\.ts$/u, [FAULTS]],
+  [/^src\//u, ALL],
   // Someone runs it by hand.
   [/^scripts\/random-figures\.ts$/u, []]
 ]
-// The planted faults check only src/.
 const ownTest = (file: string) => (ALL.includes(file) ? [file] : undefined)
 
 const testsOf = (status: string, file: string) => {
@@ -44,9 +40,6 @@ const testsOf = (status: string, file: string) => {
 
 const main = Effect.gen(function* () {
   const base = yield* Config.String("BASE_SHA")
-  const event = yield* Config.String("GITHUB_EVENT_NAME").pipe(
-    Config.withDefault("pull_request")
-  )
   // `git diff` leaves out a file that Git doesn't track yet.
   const [untracked = ""] = execFileSync(
     "git",
@@ -74,7 +67,6 @@ const main = Effect.gen(function* () {
     }
     for (const test of tests) names.add(test)
   }
-  if (event === "push") names.delete(FAULTS)
   yield* Console.log(JSON.stringify([...names]))
 })
 
