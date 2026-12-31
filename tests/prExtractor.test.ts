@@ -276,7 +276,21 @@ describe("prExtractor", () => {
     [
       "a test file is a crate of its own",
       "crates/app/tests/http.rs",
-      ["mod common;", "use crate::common::start;"],
+      ["use crate::common::start;"],
+      ["crates/app/tests/common/mod.rs", "common.rs"],
+      ["crates/app/tests/common/mod.rs"]
+    ],
+    [
+      "a test file declares the modules beside it",
+      "crates/app/tests/http.rs",
+      ["mod common;"],
+      ["crates/app/tests/common/mod.rs", "common.rs"],
+      ["crates/app/tests/common/mod.rs"]
+    ],
+    [
+      "a module of the tests finds their crate",
+      "crates/app/tests/http/client.rs",
+      ["use crate::common::start;"],
       ["crates/app/tests/common/mod.rs", "common.rs"],
       ["crates/app/tests/common/mod.rs"]
     ],
@@ -421,6 +435,11 @@ describe("prExtractor", () => {
       ["src/c.ts"]
     ],
     [
+      "a comment with a URL that began above the hunk",
+      [" * import './b.js'", " * from https://x.dev", " */"],
+      []
+    ],
+    [
       "a comment that goes on below the hunk",
       ["import './c.js'", "/**", " * import { b } from './b.js'"],
       ["src/c.ts"]
@@ -462,6 +481,33 @@ describe("prExtractor", () => {
     expect(arrows("src/a.ts", code, ["src/b.ts", "src/c.ts"])).toEqual([
       ...expected
     ])
+  })
+
+  test("a deleted import has no arrow, and a folder leads to its index", () => {
+    const graph = extractFileGraph([
+      {
+        filename: "src/a.ts",
+        patch: "@@ -1 +1 @@\n-import './b.js'\n+import './lib'"
+      },
+      { filename: "src/b.ts", patch: "" },
+      { filename: "src/lib/index.ts", patch: "" },
+      { filename: "docs/notes.xyz", patch: "@@ -0,0 +1 @@\n+import './b.js'" }
+    ])
+    expect(graph.edges.map((edge) => edge.to)).toEqual(["src/lib/index.ts"])
+    expect(graph.nodes.map((node) => node.label)).toEqual([
+      "a.ts",
+      "b.ts",
+      "index.ts",
+      "notes.xyz"
+    ])
+  })
+
+  test("a patch without hunk headings is read whole", () => {
+    const graph = extractFileGraph([
+      { filename: "src/a.ts", patch: "+import './b.js'" },
+      { filename: "src/b.ts", patch: "" }
+    ])
+    expect(graph.edges).toHaveLength(1)
   })
 
   test("classifyFile categorizes core, tests, and mechanical files", () => {

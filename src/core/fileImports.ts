@@ -38,7 +38,6 @@ const firstKnown = (
 ): string | null => candidates.find((path) => knownFiles.has(path)) ?? null
 
 const splitHunks = (patch: string): ReadonlyArray<Hunk> => {
-  if (patch.length === 0) return []
   const raw = patch.split(/\r?\n/)
   const hasHunks = raw.some((line) => line.startsWith("@@"))
   const hunks: Array<Hunk> = []
