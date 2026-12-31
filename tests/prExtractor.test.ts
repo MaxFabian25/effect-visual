@@ -357,6 +357,12 @@ describe("prExtractor", () => {
       ["http/server.go"]
     ],
     [
+      "another module has no arrow",
+      ['import "github.com/other/router"'],
+      goFiles,
+      []
+    ],
+    [
       "the longest folder wins",
       ['import "example.com/myapp/net/http"'],
       ["http/server.go", "net/http/client.go", "net/http/server.go"],
