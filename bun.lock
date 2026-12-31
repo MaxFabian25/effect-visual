@@ -8,12 +8,12 @@
         "@fontsource-variable/geist": "5.3.1",
         "@fontsource-variable/geist-mono": "5.3.1",
         "effect": "4.2.2",
-        "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#cf95cda71ad250e97a9e2550a524479cc680ec4d",
+        "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#0f8465cf19e8ee61d5883989a1cf4fab2dca2018",
         "happy-dom": "21.0.4",
       },
       "devDependencies": {
         "@types/bun": "1.5.0",
-        "effect-config": "github:MaxFabian25/effect-config#15452e463dbe3fbb9879872690a41d78095f417e",
+        "effect-config": "github:MaxFabian25/effect-config#10f0e19178e5e2aae4ee67873bdd11fb0eda2620",
       },
     },
   },
@@ -146,9 +146,9 @@
 
     "effect": ["effect@4.2.2", "", {}, "sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg=="],
 
-    "effect-config": ["effect-config@github:MaxFabian25/effect-config#15452e4", { "dependencies": { "@effect/tsgo": "0.79.0", "@oxlint/plugins": "1.98.0", "oxlint": "1.98.0", "oxlint-tsgolint": "7.1.2000", "typescript": "7.1.2" }, "peerDependencies": { "@effect/vitest": "^4.2.2", "effect": "^4.2.2" }, "optionalPeers": ["@effect/vitest"], "hasInstallScript": true, "bin": { "effect-config": "./dist/bin.js", "effect-doctor": "./dist/bin.js", "effect-boundaries": "./dist/module-boundaries-bin.js", "effect-test": "./dist/run-tests.js", "effect-tsgo": "./dist/effect-tsgo.js" } }, "MaxFabian25-effect-config-15452e4", "sha512-F5G9xaOXOvv71hOt1YeFmYwjBjrMyiBkZ3y4whGqgresljwjyyIwk/HY0J81Gtv7Tw2j1JwafQSj6xUbrxwxEw=="],
+    "effect-config": ["effect-config@github:MaxFabian25/effect-config#10f0e19", { "dependencies": { "@effect/tsgo": "0.79.0", "@oxlint/plugins": "1.98.0", "oxlint": "1.98.0", "oxlint-tsgolint": "7.1.2000", "typescript": "7.1.2" }, "peerDependencies": { "@effect/vitest": "^4.2.2", "effect": "^4.2.2" }, "optionalPeers": ["@effect/vitest"], "hasInstallScript": true, "bin": { "effect-config": "./dist/bin.js", "effect-doctor": "./dist/bin.js", "effect-boundaries": "./dist/module-boundaries-bin.js", "effect-test": "./dist/run-tests.js", "effect-tsgo": "./dist/effect-tsgo.js" } }, "MaxFabian25-effect-config-10f0e19", "sha512-17rlW3zMDDUqb+go2v8zHEx6lNw+wNzGnB/Yhuh/a0nJkenCZl+ClcW+fsJFaVJ2Ky2mHYvipVj6H3KbILX3IA=="],
 
-    "effect-ui-extra": ["effect-ui-extra@github:MaxFabian25/effect-ui-extra#cf95cda", { "peerDependencies": { "effect": "^4.2.0" }, "hasInstallScript": true, "bin": { "effect-ui-extra": "./src/cli/index.ts" } }, "MaxFabian25-effect-ui-extra-cf95cda", "sha512-K+G8w63Mzs/viZI04m4mevCMdF319DpOMPDTM+ErehVA8qbHwIdznk1gVG4S6V25TV5162YQHux4ym4xiQDoMA=="],
+    "effect-ui-extra": ["effect-ui-extra@github:MaxFabian25/effect-ui-extra#0f8465c", { "peerDependencies": { "effect": "^4.2.0" }, "hasInstallScript": true, "bin": { "effect-ui-extra": "./src/cli/index.ts" } }, "MaxFabian25-effect-ui-extra-0f8465c", "sha512-rYqisypleJaI+GkfQUw+gsU7T3pfIzOhtjSf7zQRu2vJ8K03QV73u0BAfBiia+57dPL4KPSivlMWPrSrya+gDw=="],
 
     "entities": ["entities@7.0.1", "", {}, "sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA=="],
 
