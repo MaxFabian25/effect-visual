@@ -175,6 +175,295 @@ describe("prExtractor", () => {
     expect(elapsedMs).toBeLessThan(500)
   })
 
+  /** The arrows from the first file, when its patch adds these lines beside the other files. */
+  const arrows = (
+    filename: string,
+    code: ReadonlyArray<string>,
+    others: ReadonlyArray<string>
+  ): ReadonlyArray<string> =>
+    extractFileGraph([
+      {
+        filename,
+        patch: ["@@ -0,0 +1 @@", ...code.map((line) => `+${line}`)].join("\n")
+      },
+      ...others.map((other) => ({ filename: other, patch: "" }))
+    ])
+      .edges.map((edge) => edge.to)
+      .sort()
+
+  const protos = ["src/net/proto.rs", "src/proto.rs"]
+
+  test.each<
+    [string, string, Array<string>, ReadonlyArray<string>, Array<string>]
+  >([
+    [
+      "super is the parent module",
+      "src/net/client.rs",
+      ["use super::proto::Frame;"],
+      protos,
+      ["src/net/proto.rs"]
+    ],
+    [
+      "a module declares its children in its own folder",
+      "src/net.rs",
+      ["mod proto;"],
+      protos,
+      ["src/net/proto.rs"]
+    ],
+    [
+      "mod.rs stands for its folder",
+      "src/net/mod.rs",
+      ["pub(crate) mod proto;", "use super::proto::Frame;"],
+      protos,
+      ["src/net/proto.rs", "src/proto.rs"]
+    ],
+    [
+      "self is the module of the file",
+      "src/net.rs",
+      ["use self::proto::Frame;"],
+      protos,
+      ["src/net/proto.rs"]
+    ],
+    [
+      "super can repeat",
+      "src/net/client/tcp.rs",
+      ["use super::super::proto::Frame;"],
+      protos,
+      ["src/net/proto.rs"]
+    ],
+    [
+      "super in an inline module is the file itself",
+      "src/net.rs",
+      ["mod tests {", "    use super::proto::Frame;", "}"],
+      protos,
+      ["src/net/proto.rs"]
+    ],
+    [
+      "an inline module ends at its brace",
+      "src/net/client.rs",
+      ["mod tests {", "    use super::*;", "}", "use super::proto::Frame;"],
+      protos,
+      ["src/net/proto.rs"]
+    ],
+    [
+      "crate is the src folder of a workspace crate",
+      "crates/app/src/main.rs",
+      ["use crate::config::Load;"],
+      ["crates/app/src/config.rs", "src/config.rs"],
+      ["crates/app/src/config.rs"]
+    ],
+    [
+      "crate is found from a nested module",
+      "crates/app/src/net/client.rs",
+      ["use crate::config::Load;"],
+      ["crates/app/src/config.rs", "config.rs"],
+      ["crates/app/src/config.rs"]
+    ],
+    [
+      "a crate can lie in the root without src",
+      "net/client.rs",
+      ["use crate::config::Load;", "use super::proto::Frame;"],
+      ["config.rs", "net/proto.rs", "proto.rs"],
+      ["config.rs", "net/proto.rs"]
+    ],
+    [
+      "the main.rs of a crate marks its folder",
+      "tools/app/net/client.rs",
+      ["use crate::config::Load;"],
+      ["tools/app/main.rs", "tools/app/config.rs", "config.rs"],
+      ["tools/app/config.rs"]
+    ],
+    [
+      "a test file is a crate of its own",
+      "crates/app/tests/http.rs",
+      ["mod common;", "use crate::common::start;"],
+      ["crates/app/tests/common/mod.rs", "common.rs"],
+      ["crates/app/tests/common/mod.rs"]
+    ],
+    [
+      "a program in src/bin is a crate of its own",
+      "src/bin/tool/args.rs",
+      ["use crate::config::Load;"],
+      ["src/bin/tool/config.rs", "src/config.rs", "src/main.rs"],
+      ["src/bin/tool/config.rs"]
+    ],
+    [
+      "a comment imports nothing",
+      "src/main.rs",
+      ["/*", "mod proto;", "*/"],
+      protos,
+      []
+    ]
+  ])("Rust: %s", (_, file, code, others, expected) => {
+    expect(arrows(file, code, others)).toEqual(expected)
+  })
+
+  test("Rust: the heading of a hunk opens an inline module only for that hunk", () => {
+    const graph = extractFileGraph([
+      {
+        filename: "src/net/client.rs",
+        patch: [
+          "@@ -40,2 +40,3 @@ mod tests {",
+          "+    use super::proto::Frame;",
+          "@@ -80,2 +80,3 @@",
+          "+    use super::codec::Codec;"
+        ].join("\n")
+      },
+      { filename: "src/net/proto.rs", patch: "" },
+      { filename: "src/net/client/proto.rs", patch: "" },
+      { filename: "src/net/codec.rs", patch: "" }
+    ])
+    expect(graph.edges.map((edge) => edge.to)).toEqual([
+      "src/net/client/proto.rs",
+      "src/net/codec.rs"
+    ])
+  })
+
+  const goFiles = ["errors/errors.go", "http/server.go"]
+
+  test.each<
+    [string, Array<string>, ReadonlyArray<string>, ReadonlyArray<string>]
+  >([
+    [
+      "the standard library has no arrow",
+      ['import "net/http"', 'import "errors"'],
+      goFiles,
+      []
+    ],
+    [
+      "a folder of the module can share a name with the standard library",
+      ["import (", '\t"example.com/myapp/errors"', ")"],
+      goFiles,
+      ["errors/errors.go"]
+    ],
+    [
+      "a module name needs no dot",
+      ['import "myapp/http"'],
+      goFiles,
+      ["http/server.go"]
+    ],
+    [
+      "the longest folder wins",
+      ['import "example.com/myapp/net/http"'],
+      ["http/server.go", "net/http/client.go", "net/http/server.go"],
+      ["net/http/client.go", "net/http/server.go"]
+    ],
+    [
+      "a comment imports nothing",
+      ["import (", '\t// "example.com/myapp/errors"', ")"],
+      goFiles,
+      []
+    ]
+  ])("Go: %s", (_, code, others, expected) => {
+    expect(arrows("cmd/main.go", code, others)).toEqual([...expected])
+  })
+
+  test.each<
+    [string, Array<string>, ReadonlyArray<string>, ReadonlyArray<string>]
+  >([
+    [
+      "a name can be a module of the package",
+      ["from app import models"],
+      ["app/models.py"],
+      ["app/models.py"]
+    ],
+    [
+      "the package can be relative",
+      ["from .db import models as m, views  # both"],
+      ["app/db/models.py", "app/db/views.py"],
+      ["app/db/models.py", "app/db/views.py"]
+    ],
+    [
+      "the names can stand on several lines",
+      ["from app.db import (", "    models,  # first", "    views,", ")"],
+      ["app/db/models.py", "app/db/views.py"],
+      ["app/db/models.py", "app/db/views.py"]
+    ],
+    [
+      "a name that the package defines leads to the package",
+      ["from app.db import connect"],
+      ["app/db/__init__.py", "app/db/models.py"],
+      ["app/db/__init__.py"]
+    ],
+    [
+      "the arrow to the package stays beside the one to the name",
+      ["from .db import models"],
+      ["app/db/__init__.py", "app/db/models.py"],
+      ["app/db/__init__.py", "app/db/models.py"]
+    ],
+    [
+      "a name from a module file leads to that file",
+      ["from app.db import models"],
+      ["app/db.py", "app/db/models.py"],
+      ["app/db.py"]
+    ],
+    [
+      "import takes several modules",
+      ["import app.models as m, app.views"],
+      ["app/models.py", "app/views.py"],
+      ["app/models.py", "app/views.py"]
+    ]
+  ])("Python: %s", (_, code, others, expected) => {
+    expect(arrows("app/main.py", code, others)).toEqual([...expected])
+  })
+
+  test.each<[string, Array<string>, ReadonlyArray<string>]>([
+    ["a line comment", ["// import { b } from './b.js'"], []],
+    ["a block comment", ["/* import { b } from './b.js' */"], []],
+    [
+      "a block comment over several lines",
+      ["/**", " * import { b } from './b.js'", " */", "import './c.js'"],
+      ["src/c.ts"]
+    ],
+    [
+      "a comment that began above the hunk",
+      [" * import { b } from './b.js'", " */", "import './c.js'"],
+      ["src/c.ts"]
+    ],
+    [
+      "a comment that goes on below the hunk",
+      ["import './c.js'", "/**", " * import { b } from './b.js'"],
+      ["src/c.ts"]
+    ],
+    [
+      "a comment between the names",
+      ["import {", "  b, // it's the first", "} from './b.js'"],
+      ["src/b.ts"]
+    ],
+    [
+      "a URL in a string before an import",
+      ["const u = 'https://x.dev'; const b = require('./b.js')"],
+      ["src/b.ts"]
+    ],
+    [
+      "a URL in a template before an import",
+      ["const u = `https://x.dev`; const b = await import('./b.js')"],
+      ["src/b.ts"]
+    ],
+    [
+      "an escaped quote before a URL",
+      [String.raw`const u = 'it\'s //x'; const b = require('./b.js')`],
+      ["src/b.ts"]
+    ],
+    [
+      "a glob in a string",
+      ["const g = 'src/**'", "import './b.js'", "const h = '**/x'"],
+      ["src/b.ts"]
+    ],
+    [
+      "comment marks in a regular expression",
+      [
+        "import './c.js'",
+        "const r = /[/*]a*/; const q = /https?:\\/\\//; const b = require('./b.js')"
+      ],
+      ["src/b.ts", "src/c.ts"]
+    ]
+  ])("TypeScript: %s", (_, code, expected) => {
+    expect(arrows("src/a.ts", code, ["src/b.ts", "src/c.ts"])).toEqual([
+      ...expected
+    ])
+  })
+
   test("classifyFile categorizes core, tests, and mechanical files", () => {
     expect(classifyFile("src/core/expr.ts")).toBe("core")
     expect(classifyFile("tests/expr.test.ts")).toBe("tests")
