@@ -13,6 +13,6 @@ Run the full verification gate before finishing:
 bun run verify
 ```
 
-## Goal
+## Design principles
 
-[GOALS.md](GOALS.md) says what success is for this project. Read it before you choose between two ways or propose new work.
+[PRINCIPLES.md](https://github.com/MaxFabian25/effect-config/blob/main/PRINCIPLES.md) says what this project builds and what it gives up for that. Read it before you choose between two ways or propose new work.
