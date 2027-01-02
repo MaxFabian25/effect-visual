@@ -1,6 +1,8 @@
-import type { ChangeSource } from "../schema/explanation.js"
+import type { ChangeSource, Explanation } from "../schema/explanation.js"
 
 /* ---------- DEPTH ---------- */
+
+export const LIMITS_HEADING = "Limits"
 
 export interface Allowance {
   readonly sections: number
@@ -49,13 +51,35 @@ export const describeAllowances = (): string =>
       `${Number.isFinite(upTo) ? `Up to ${counted(upTo, "line")}` : "More lines"}: ${counted(sections, "section")} and ${counted(words, "word")}.`
   ).join(" ")
 
+const wordsIn = (text: string): number =>
+  text.split(/\s+/u).filter((word) => /[\p{L}\p{N}]/u.test(word)).length
+
 /** Counts what a reader sees in rendered HTML, so the labels that the page works out count too. */
 export const countWords = (html: string): number =>
-  html
-    .replace(/<[^>]*>/gu, " ")
-    .replace(/&#?\w+;/gu, "'")
-    .split(/\s+/u)
-    .filter((word) => /[\p{L}\p{N}]/u.test(word)).length
+  wordsIn(html.replace(/<[^>]*>/gu, " ").replace(/&#?\w+;/gu, "'"))
+
+/**
+ * Known limits and evidence are free, because a page must never lose one to become shorter. This counts their words as
+ * `countWords` finds them on the page, where code stands in an element of its own.
+ */
+export const countFreeWords = ({
+  evidence,
+  limits
+}: Pick<Explanation, "evidence" | "limits">): number =>
+  [
+    LIMITS_HEADING,
+    ...limits.flatMap(({ claim, text }) => [claim, text]),
+    evidence ?? ""
+  ].reduce(
+    (sum, text) =>
+      sum +
+      wordsIn(
+        textParts(text)
+          .map((part) => part.text)
+          .join(" ")
+      ),
+    0
+  )
 
 /** Says what is too long, or nothing when the page keeps to its allowance. */
 export const overAllowance = (
@@ -65,7 +89,7 @@ export const overAllowance = (
   const allowed = pageAllowance(linesOfCode)
   return used.sections <= allowed.sections && used.words <= allowed.words
     ? undefined
-    : `The page is too long for the change. ${describeAllowance(linesOfCode)}. It has ${counted(used.sections, "section")} and ${counted(used.words, "word")}, with the words in figures counted. Explain fewer things.`
+    : `The page is too long for the change. ${describeAllowance(linesOfCode)}. It has ${counted(used.sections, "section")} and ${counted(used.words, "word")}, with the words in figures counted, and without those of the limits and the evidence. Explain fewer things, and never cut a risk, a known limit or a failed check.`
 }
 
 /* ---------- TEXT ---------- */

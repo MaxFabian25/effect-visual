@@ -20,7 +20,7 @@ bun src/cli/index.ts compile --input page.json --output page.html --check
 bun src/cli/index.ts check --browser page.html
 ```
 
-1. `pr` writes a starter with the title and the facts of the pull request. It also prints how many sections and words the page may have, which depends on the changed lines of code. Tests, lockfiles and docs don't count. Use `--local` for a branch that has no pull request yet.
+1. `pr` writes a starter with the title and the facts of the pull request. It also prints how many sections and words the page may have, which depends on the changed lines of code. Tests, lockfiles and docs don't count. On the page, known limits and evidence are free. Use `--local` for a branch that has no pull request yet.
 2. Write the `lead`, the `sections` and the `limits`. The starter doesn't compile before they are written.
 3. `compile` makes one HTML file with its fonts and images inside. The page has no script, prints well and follows the reader's light or dark setting. Pass `--mode t3` to use the colours of T3.
 
@@ -108,7 +108,7 @@ Save this example as `example.json`. Both days together have enough hours. Which
 
 ```json
 {
-  "title": "Can both days get four hours?",
+  "title": "Four hours of work on each of two days",
   "context": {
     "source": "Fictional schedule",
     "date": "16 December 2026",
@@ -169,7 +169,7 @@ bun src/cli/index.ts compile --input example.json --mode standalone --output rep
 bun src/cli/index.ts check --browser inline.html report.html
 ```
 
-- **Reading order.** Use the title for the question. Optional `context` requires all four nonblank fields above and a visible title. The inline view leads with the finding on a transparent surface. A saved page gives the question more space and adds appearance settings at the end. Dates, sources and claims come from the author.
+- **Reading order.** Use the title for the subject. Optional `context` requires all four nonblank fields above and a visible title. The inline view leads with the finding on a transparent surface. A saved page gives the title more space and adds appearance settings at the end. Dates, sources and claims come from the author.
 - **Choices.** A `Select` defaults to a dropdown. Use `display: "radio"` for a few visible alternatives. Each matching `feedback` condition contributes text in order. Conditions and chart values can use controls and named outputs. Reset restores the initial inputs.
 - **Comparison.** A horizontal bar chart puts two series side by side on one scale. Select a row to compare it with the reference. Other plots have a keyboard inspection menu. Open **Data table** for the underlying values. For a short series, absent entries read “No value”. If a linked calculation fails, fix the expression before sharing.
 - **Verification.** `--check` runs static checks. `check --browser` needs `agent-browser` with a working browser. It inspects the initial render at 390 and 728 CSS pixels in light and dark mode, then samples available choices and checks again. It checks page overflow, text size, contrast, elapsed time spacing and chart evidence inside nested scroll or clip regions. A dense chart can fail even when the page fits. Try fewer categories or horizontal bars with shorter labels.
@@ -229,7 +229,7 @@ Give a `waterfall` one series: the opening balance, then each change with its si
 ```json
 {
   "_tag": "Chart",
-  "title": "Where did the cash go?",
+  "title": "Cash from opening to closing balance",
   "ariaLabel": "Cash from opening to closing balance",
   "chartType": "waterfall",
   "categories": ["Opening", "Sales", "Rent"],

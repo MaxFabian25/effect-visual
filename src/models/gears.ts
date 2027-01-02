@@ -96,7 +96,7 @@ export const gears = ({
   const input = `${inputRpm} rpm · ${inputTorqueNm} N·m`
   const output = `${speed.label} · ${torque.label}`
   return {
-    title: "What changes when you swap one gear?",
+    title: "A pair of gears before and after one is swapped",
     context: {
       conclusion: `${difference} Both turn opposite to the input.`,
       source:

@@ -403,7 +403,7 @@ test("a local branch gives a starter, which can't be compiled before it is writt
     for (const message of [
       "Write the lead.",
       "Write at least one section. Give it a heading, a text and a figure.",
-      "Write one to three limits."
+      "Write at least one limit."
     ])
       expect(stderr).toContain(message)
   }))

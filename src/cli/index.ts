@@ -71,7 +71,7 @@ const SCHEMA_OVERVIEW = {
     title: "string (required)",
     subtitle: "string (optional)",
     context:
-      "Optional { source, date, conclusion, limits } (nonblank strings). Use the title for the question.",
+      "Optional { source, date, conclusion, limits } (nonblank strings). Use the title for the subject.",
     style: "nova | vega | maia (optional, default: nova)",
     mode: "t3 | standalone (optional, default: t3)",
     blocks: "Array<VisualBlock> (required)"

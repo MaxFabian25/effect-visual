@@ -64,7 +64,7 @@ export const savings = ({
   const result = `The last ${annual} deposit moves the yearly saver from ${margin(before - single)} to ${margin(after - single)}. With simple interest the yearly saver would finish ${margin(simple - single)}.`
   const comparison = `Interest on deposits alone gives ${money(simple)}. Interest on past interest adds ${amount(after - simple)}.`
   return {
-    title: "What does compounding change?",
+    title: "Compound interest on early and late savings",
     context: {
       conclusion: result,
       source:

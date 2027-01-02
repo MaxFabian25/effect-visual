@@ -3,6 +3,7 @@ import * as path from "node:path"
 import { Cause, Effect, Predicate, Schema } from "effect"
 import { HtmlServer } from "effect/ui/html"
 import {
+  countFreeWords,
   countWords,
   describeLength,
   overAllowance,
@@ -220,7 +221,7 @@ const compileExplanation = Effect.fnUntraced(function* (
   const linesOfCode = explanation.source.changed.core
   const used = {
     sections: explanation.sections.length,
-    words: countWords(page.html)
+    words: countWords(page.html) - countFreeWords(explanation)
   }
   const tooLong = overAllowance(linesOfCode, used)
   if (tooLong !== undefined)
@@ -249,7 +250,7 @@ const compileExplanation = Effect.fnUntraced(function* (
     warnings: t3SizeWarnings(
       mode,
       bytes,
-      "Consider --mode standalone or smaller images."
+      "Consider --mode standalone or smaller images. Never leave out evidence to get below this size."
     )
   }
 })
@@ -282,7 +283,7 @@ export const compileVisualDocument = (
       options.title !== decoded.title
     )
       return yield* new CompileError({
-        message: "The model supplies the question. Omit --title."
+        message: "The model supplies the title. Omit --title."
       })
 
     const style: ThemeStyle = options?.style ?? decoded.style ?? "nova"
@@ -290,7 +291,7 @@ export const compileVisualDocument = (
     const title: string = options?.title ?? decoded.title
     if (decoded.context && title.trim().length === 0) {
       return yield* new CompileError({
-        message: "Give the report a visible question in its title."
+        message: "Give the report a title that names its subject."
       })
     }
 
@@ -336,7 +337,7 @@ export const compileVisualDocument = (
       ...t3SizeWarnings(
         mode,
         bytes,
-        "Consider --mode standalone or collapsing mechanical diffs."
+        "Consider --mode standalone or collapsing mechanical diffs. Never leave out evidence to get below this size."
       )
     ]
 

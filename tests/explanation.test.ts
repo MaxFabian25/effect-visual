@@ -876,11 +876,35 @@ describe("length", () => {
       expect(message).toContain("up to 2 sections and 320 words")
       return Number(/1 section and (\d+) words/u.exec(message)?.[1])
     }
-    // Title 5, lead 6, heading 1, figure 1 + 8 + 1, limits 1 + 5 + 3, source 9.
-    expect(await over(400)).toBe(440)
-    expect(await over(281)).toBe(321)
-    await compile(words(280, 60))
+    // Title 5, lead 6, heading 1, figure 1 + 8 + 1, source 9. The limits are free.
+    expect(await over(400)).toBe(431)
+    expect(await over(290)).toBe(321)
+    await compile(words(289, 60))
     await compile(words(400, 61))
+  })
+
+  test("limits and evidence are free, however many there are", async () => {
+    const full = words(289, 60)
+    const { length } = await compile(full)
+    expect(length).toBe("1 of 2 sections and 320 of 320 words")
+    const limit = {
+      claim: "`shop update` & the rest wait, with 3 < 4 halves.",
+      text: 'Run`shop check`first – it says "late", and nothing else.'
+    }
+    const long = await compile({
+      explanation: {
+        ...full.explanation,
+        limits: Array.from({ length: 40 }, () => limit),
+        evidence: "Seen on `two` computers & expected on the third."
+      }
+    })
+    expect(long.length).toBe(length)
+    expect(long.html.match(/it says/gu)).toHaveLength(40)
+  })
+
+  test("the refusal asks for fewer things and keeps the risks", async () => {
+    const { message } = await failure(words(400, 60))
+    expect(message).toContain("never cut a risk")
   })
 
   test("counts sections", async () => {

@@ -377,9 +377,8 @@ export const ExplanationSchema = Schema.Struct({
   limits: Schema.Array(Schema.Struct({ claim: text, text })).check(
     Schema.isMinLength(1, {
       message:
-        "Write one to three limits. Each has a claim, and a text that says what the change doesn't do."
-    }),
-    Schema.isMaxLength(3)
+        "Write at least one limit. Each has a claim, and a text that says what the change doesn't do."
+    })
   ),
   /** What has been observed so far, and what is only expected. */
   evidence: Schema.optionalKey(text)
