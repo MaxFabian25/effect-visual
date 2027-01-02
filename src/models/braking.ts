@@ -246,7 +246,7 @@ const explain = (
 export const braking = (model: Model): VisualDocument => {
   const comparison = compare(model)
   return {
-    title: `How fast is the car at the ${metres(comparison.line)} line?`,
+    title: `Speed of two braking cars at the ${metres(comparison.line)} line`,
     context: {
       conclusion: comparison.conclusion,
       source: "OpenStax, University Physics, vol. 1, §3.4. Illustrative inputs",

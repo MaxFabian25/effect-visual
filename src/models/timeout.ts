@@ -90,7 +90,7 @@ export const timeout = ({
     ]
   }
   return {
-    title: "Did the timeout undo the change?",
+    title: "A change that timed out, and its retry",
     context: {
       conclusion: `“Timed out” tells you the app got no reply. The counter could be ${stored.request} or ${stored.reply}.`,
       source: "Simulated request and reply",

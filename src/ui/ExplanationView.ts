@@ -1,7 +1,11 @@
 import * as Schema from "effect/Schema"
 import * as Html from "effect/ui/html/Html"
 import * as UiSchema from "effect/ui/UiSchema"
-import { paragraphs, sourceSentence } from "../core/explanation.js"
+import {
+  LIMITS_HEADING,
+  paragraphs,
+  sourceSentence
+} from "../core/explanation.js"
 import { ExplanationSchema } from "../schema/explanation.js"
 import { renderExplanationFigure, richText } from "./ExplanationFigures.js"
 
@@ -44,7 +48,7 @@ export const ExplanationPage = ExplanationPageDef.make({
           )
         ),
         h.section.children(
-          h.h2.children("Limits"),
+          h.h2.children(LIMITS_HEADING),
           h.ul.children(
             ...limits.map(({ claim, text }) =>
               h.li.children(

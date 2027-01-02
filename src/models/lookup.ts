@@ -47,7 +47,7 @@ export const lookup = ({
     )
   }
   return {
-    title: `What does an index change for ${target}?`,
+    title: `Looking up ${target} with and without an index`,
     context: {
       conclusion: `Both searches ${result}. With the index, SQLite checks ${count} table ${match ? "row" : "rows"} instead of ${fruit.length}.`,
       source:
