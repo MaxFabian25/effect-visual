@@ -250,7 +250,7 @@ const compileExplanation = Effect.fnUntraced(function* (
     warnings: t3SizeWarnings(
       mode,
       bytes,
-      "Consider --mode standalone or smaller images."
+      "Consider --mode standalone or smaller images. Never leave out evidence to get below this size."
     )
   }
 })

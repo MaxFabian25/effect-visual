@@ -89,7 +89,7 @@ export const wing = ({ angleDeg }: typeof WingSchema.Type): VisualDocument => {
       ? "Both angles are 0°. The flow stays symmetric and the forces balance, so there is no net lift."
       : `At ${tilted.angle}, the wing turns air ${angleDeg > 0 ? "down" : "up"}. The air pushes the wing ${angleDeg > 0 ? "up" : "down"}.`
   return {
-    title: "Lift of a level and a tilted wing",
+    title: "Wing lift by angle of attack",
     context: {
       conclusion:
         angleDeg === 0
