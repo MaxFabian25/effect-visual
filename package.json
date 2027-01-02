@@ -34,8 +34,8 @@
     "verify": "bun run check && bun run ratchet && bun run format:check && bun run test && bun run doctor"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.3.1",
-    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/geist": "6.0.2",
+    "@fontsource-variable/geist-mono": "6.0.2",
     "effect": "4.2.3",
     "effect-ui-extra": "github:MaxFabian25/effect-ui-extra#becbbfaa89a66cf0cb12e6029b48cd83b9eb5721",
     "happy-dom": "21.0.4"
